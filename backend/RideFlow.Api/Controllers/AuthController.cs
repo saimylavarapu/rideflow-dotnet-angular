@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.RateLimiting;
 using RideFlow.Api.Data;
 using RideFlow.Api.Models;
 using RideFlow.Api.Services;
@@ -11,6 +12,7 @@ namespace RideFlow.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[EnableRateLimiting("auth")]
 public sealed class AuthController(
     RideFlowDbContext db,
     IJwtTokenService tokenService) : ControllerBase

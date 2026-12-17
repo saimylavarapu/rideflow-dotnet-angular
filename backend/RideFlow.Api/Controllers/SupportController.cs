@@ -95,7 +95,8 @@ public sealed class SupportController(
         db.SupportTickets.Add(ticket);
         await db.SaveChangesAsync(ct);
 
-        await hubContext.Clients.All.SendAsync("TicketUpdated", ticket, ct);
+        await hubContext.Clients.Group(RideHub.UserGroup(ticket.RiderUserId)).SendAsync("TicketUpdated", ticket, ct);
+        await hubContext.Clients.Group(RideHub.AdminRoleGroup).SendAsync("TicketUpdated", ticket, ct);
         return CreatedAtAction(nameof(GetMyTickets), new { id = ticket.Id }, ticket);
     }
 }

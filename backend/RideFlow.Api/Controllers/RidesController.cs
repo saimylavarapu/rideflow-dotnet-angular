@@ -42,7 +42,9 @@ public sealed class RidesController(
     [ProducesResponseType(typeof(IReadOnlyList<Ride>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<Ride>>> GetAll(CancellationToken ct)
     {
-        var rides = await storeService.GetRidesAsync(ct);
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? "Rider";
+        var rides = await storeService.GetRidesForUserAsync(userId, role, ct);
         return Ok(rides);
     }
 
@@ -52,7 +54,10 @@ public sealed class RidesController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult<CreateRideResponse>> GetActive(CancellationToken ct)
     {
-        var active = await storeService.GetActiveRideAsync(ct);
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+        var role = User.FindFirstValue(ClaimTypes.Role) ?? "Rider";
+
+        var active = await storeService.GetActiveRideForUserAsync(userId, role, ct);
         if (active is null)
             return NoContent();
 
@@ -129,12 +134,15 @@ public sealed class RidesController(
             assignedDriver = routingService.PickDriverForTier(tierEstimate.TierId);
         }
 
+        var now = DateTimeOffset.UtcNow;
         var ride = new Ride
         {
             Id = $"RF-{RandomNumberGenerator.GetInt32(1000, 10000)}",
             RiderUserId = userId,
             DriverUserId = driverUserId,
             Otp = RandomNumberGenerator.GetInt32(1000, 10000).ToString(),
+            OtpAttempts = 0,
+            OtpExpiresAt = now.AddMinutes(15),
             PickupId = request.PickupId,
             PickupName = pickupName,
             PickupLat = pickupLat,
@@ -157,7 +165,7 @@ public sealed class RidesController(
             DriverVehicle = assignedDriver.Vehicle,
             DriverPlate = assignedDriver.Plate,
             DriverControlled = partnerControlled,
-            CreatedAt = DateTimeOffset.UtcNow,
+            CreatedAt = now,
         };
 
         await storeService.AddRideAsync(ride, ct);
@@ -165,17 +173,23 @@ public sealed class RidesController(
             ? new MapPoint(pickupLat.Value, pickupLng.Value)
             : null;
         var approach = await routingService.BuildApproachRouteAsync(request.PickupId, request.DropoffId, customPickup, ct);
-        var payload = new CreateRideResponse(ride, estimate.Route, approach);
 
-        await hubContext.Clients.All.SendAsync("RideCreated", payload, ct);
+        var riderPayload = new CreateRideResponse(ride, estimate.Route, approach);
+        var driverPayload = new CreateRideResponse(ride.WithMaskedOtp(), estimate.Route, approach);
 
-        return CreatedAtAction(nameof(GetAll), new { id = ride.Id }, payload);
+        // Scoped SignalR notifications: Rider gets real OTP; Drivers get masked OTP; Admin sees overview
+        await hubContext.Clients.Group(RideHub.UserGroup(ride.RiderUserId)).SendAsync("RideCreated", riderPayload, ct);
+        await hubContext.Clients.Group(RideHub.DriverRoleGroup).SendAsync("RideCreated", driverPayload, ct);
+        await hubContext.Clients.Group(RideHub.AdminRoleGroup).SendAsync("RideCreated", riderPayload, ct);
+
+        return CreatedAtAction(nameof(GetAll), new { id = ride.Id }, isDriverRole ? driverPayload : riderPayload);
     }
 
     [HttpPatch("{id}/status")]
     [Authorize]
     [ProducesResponseType(typeof(RideMutationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<RideMutationResponse>> UpdateStatus(
         string id,
@@ -185,14 +199,27 @@ public sealed class RidesController(
         if (!AllowedStatuses.Contains(request.Status))
             return BadRequest(new { error = $"Unsupported status '{request.Status}'." });
 
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        var driverUserId = User.IsInRole("Driver") ? userId : null;
-        var fromDriver = request.FromDriver && User.IsInRole("Driver");
+        var existing = await storeService.GetRideByIdAsync(id, ct);
+        if (existing is null)
+            return NotFound(new { error = $"Ride '{id}' was not found." });
+
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+        var isAdmin = User.IsInRole("Admin");
+        var isDriver = User.IsInRole("Driver");
+        var isRiderOwner = existing.RiderUserId == userId;
+        var isAssignedDriver = isDriver && existing.DriverUserId == userId;
+        var canDriverClaimSearching = isDriver && existing.Status == "searching" && string.IsNullOrEmpty(existing.DriverUserId);
+
+        if (!isAdmin && !isRiderOwner && !isAssignedDriver && !canDriverClaimSearching)
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "You are not authorized to modify this ride." });
+
+        var driverUserId = isDriver ? userId : existing.DriverUserId;
+        var fromDriver = request.FromDriver && isDriver;
 
         var (ride, profile, txn) = await storeService.UpdateRideAsync(id, driverUserId, async (r, dp, settings) =>
         {
             var previousStatus = r.Status;
-            if (fromDriver && !r.DriverControlled)
+            if (fromDriver && (!r.DriverControlled || string.IsNullOrEmpty(r.DriverUserId)))
             {
                 r.DriverControlled = true;
                 r.DriverUserId = dp.UserId;
@@ -220,21 +247,19 @@ public sealed class RidesController(
         if (ride is null)
             return NotFound(new { error = $"Ride '{id}' was not found." });
 
-        var response = new RideMutationResponse(ride, profile, txn);
-        await hubContext.Clients.All.SendAsync("RideUpdated", response, ct);
-        if (txn is not null)
-        {
-            await hubContext.Clients.All.SendAsync("TransactionCreated", txn, ct);
-        }
+        await BroadcastRideMutationAsync(ride, profile, txn, ct);
 
-        return Ok(response);
+        var callerRide = isDriver && !isAdmin ? ride.WithMaskedOtp() : ride;
+        return Ok(new RideMutationResponse(callerRide, profile, txn));
     }
 
     [HttpPost("{id}/verify-otp")]
     [Authorize(Roles = "Driver")]
     [ProducesResponseType(typeof(RideMutationResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<RideMutationResponse>> VerifyOtp(
         string id,
         [FromBody] VerifyOtpRequest request,
@@ -244,13 +269,38 @@ public sealed class RidesController(
         if (existing is null)
             return NotFound(new { error = $"Ride '{id}' was not found." });
 
-        if (!string.Equals(existing.Otp, request.Otp.Trim(), StringComparison.Ordinal))
-            return BadRequest(new { error = $"Incorrect PIN. Ask rider for {existing.Otp}." });
+        var driverUserId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+        if (!string.IsNullOrEmpty(existing.DriverUserId) && existing.DriverUserId != driverUserId)
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "This ride is assigned to another driver." });
 
-        var driverUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (existing.OtpAttempts >= Ride.MaxOtpAttempts)
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                new { error = "Too many incorrect PIN attempts. Ask the rider to cancel and rebook." });
+
+        if (existing.OtpExpiresAt.HasValue && existing.OtpExpiresAt.Value < DateTimeOffset.UtcNow)
+            return BadRequest(new { error = "Ride PIN has expired. Please request a new ride." });
+
+        if (!string.Equals(existing.Otp, request.Otp.Trim(), StringComparison.Ordinal))
+        {
+            var (updatedWrong, _, _) = await storeService.UpdateRideAsync(id, driverUserId, (r, _, _) =>
+            {
+                r.OtpAttempts += 1;
+                return Task.FromResult<PaymentTransaction?>(null);
+            }, ct);
+
+            var remaining = Math.Max(0, Ride.MaxOtpAttempts - (updatedWrong?.OtpAttempts ?? Ride.MaxOtpAttempts));
+            if (remaining == 0)
+            {
+                return StatusCode(StatusCodes.Status429TooManyRequests,
+                    new { error = "Too many incorrect PIN attempts. PIN verification locked." });
+            }
+
+            return BadRequest(new { error = $"Incorrect PIN. {remaining} attempt{(remaining == 1 ? "" : "s")} remaining." });
+        }
+
         var (ride, profile, _) = await storeService.UpdateRideAsync(id, driverUserId, (r, dp, _) =>
         {
-            if (!r.DriverControlled)
+            if (!r.DriverControlled || string.IsNullOrEmpty(r.DriverUserId))
             {
                 r.DriverControlled = true;
                 r.DriverUserId = dp.UserId;
@@ -263,21 +313,29 @@ public sealed class RidesController(
             return Task.FromResult<PaymentTransaction?>(null);
         }, ct);
 
-        var response = new RideMutationResponse(ride!, profile);
-        await hubContext.Clients.All.SendAsync("RideUpdated", response, ct);
-        return Ok(response);
+        await BroadcastRideMutationAsync(ride!, profile, null, ct);
+        return Ok(new RideMutationResponse(ride!.WithMaskedOtp(), profile));
     }
 
     [HttpPost("{id}/rate")]
     [Authorize]
     [ProducesResponseType(typeof(RideMutationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<RideMutationResponse>> RateRide(
         string id,
         [FromBody] RateRideRequest request,
         CancellationToken ct)
     {
-        var (ride, profile, txn) = await storeService.UpdateRideAsync(id, null, async (r, dp, _) =>
+        var existing = await storeService.GetRideByIdAsync(id, ct);
+        if (existing is null)
+            return NotFound(new { error = $"Ride '{id}' was not found." });
+
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? string.Empty;
+        if (!User.IsInRole("Admin") && existing.RiderUserId != userId)
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Only the rider who booked this trip can rate or tip." });
+
+        var (ride, profile, txn) = await storeService.UpdateRideAsync(id, existing.DriverUserId, async (r, dp, _) =>
         {
             r.Rating = request.Rating;
             r.Tip = request.Tip;
@@ -287,8 +345,39 @@ public sealed class RidesController(
         if (ride is null)
             return NotFound(new { error = $"Ride '{id}' was not found." });
 
-        var response = new RideMutationResponse(ride, profile, txn);
-        await hubContext.Clients.All.SendAsync("RideUpdated", response, ct);
-        return Ok(response);
+        await BroadcastRideMutationAsync(ride, profile, txn, ct);
+        return Ok(new RideMutationResponse(ride, profile, txn));
+    }
+
+    private async Task BroadcastRideMutationAsync(
+        Ride ride,
+        DriverProfile profile,
+        PaymentTransaction? txn,
+        CancellationToken ct)
+    {
+        var riderResponse = new RideMutationResponse(ride, profile, txn);
+        var driverResponse = new RideMutationResponse(ride.WithMaskedOtp(), profile, txn);
+
+        await hubContext.Clients.Group(RideHub.UserGroup(ride.RiderUserId)).SendAsync("RideUpdated", riderResponse, ct);
+        await hubContext.Clients.Group(RideHub.AdminRoleGroup).SendAsync("RideUpdated", riderResponse, ct);
+
+        if (!string.IsNullOrWhiteSpace(ride.DriverUserId))
+        {
+            await hubContext.Clients.Group(RideHub.UserGroup(ride.DriverUserId)).SendAsync("RideUpdated", driverResponse, ct);
+        }
+        else
+        {
+            await hubContext.Clients.Group(RideHub.DriverRoleGroup).SendAsync("RideUpdated", driverResponse, ct);
+        }
+
+        if (txn is not null)
+        {
+            await hubContext.Clients.Group(RideHub.UserGroup(ride.RiderUserId)).SendAsync("TransactionCreated", txn, ct);
+            await hubContext.Clients.Group(RideHub.AdminRoleGroup).SendAsync("TransactionCreated", txn, ct);
+            if (!string.IsNullOrWhiteSpace(txn.DriverUserId))
+            {
+                await hubContext.Clients.Group(RideHub.UserGroup(txn.DriverUserId)).SendAsync("TransactionCreated", txn, ct);
+            }
+        }
     }
 }

@@ -6,8 +6,8 @@ using RideFlow.Api.Models;
 namespace RideFlow.Api.Services;
 
 /// <summary>
-/// Entity Framework Core repository backed by SQLite (Data/rideflow.db).
-/// Swap UseSqlite for UseSqlServer or UseNpgsql in Program.cs to target SQL Server / PostgreSQL.
+/// Entity Framework Core repository backed by SQLite (or SQL Server / PostgreSQL via DI).
+/// Enforces per-user data isolation on ride reads and atomic ledger calculations.
 /// </summary>
 public sealed class EfRideStoreService(RideFlowDbContext db) : IRideStoreService
 {
@@ -45,20 +45,58 @@ public sealed class EfRideStoreService(RideFlowDbContext db) : IRideStoreService
         return profile;
     }
 
-    public async Task<IReadOnlyList<Ride>> GetRidesAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<Ride>> GetRidesForUserAsync(
+        string userId,
+        string role,
+        CancellationToken ct = default)
     {
-        var rides = await db.Rides.AsNoTracking().ToListAsync(ct);
-        return rides.OrderByDescending(r => r.CreatedAt).Take(50).ToList();
+        IQueryable<Ride> query = db.Rides.AsNoTracking();
+
+        if (role.Equals("Driver", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(r => r.DriverUserId == userId);
+        }
+        else if (!role.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+        {
+            query = query.Where(r => r.RiderUserId == userId);
+        }
+
+        var rides = await query.ToListAsync(ct);
+        var ordered = rides.OrderByDescending(r => r.CreatedAt).Take(50).ToList();
+
+        if (role.Equals("Driver", StringComparison.OrdinalIgnoreCase))
+        {
+            return ordered.Select(r => r.WithMaskedOtp()).ToList();
+        }
+
+        return ordered;
     }
 
-    public async Task<Ride?> GetActiveRideAsync(CancellationToken ct = default)
+    public async Task<Ride?> GetActiveRideForUserAsync(
+        string userId,
+        string role,
+        CancellationToken ct = default)
     {
-        var candidates = await db.Rides
+        var active = await db.Rides
             .AsNoTracking()
             .Where(r => ActiveStatuses.Contains(r.Status))
             .ToListAsync(ct);
 
-        return candidates.OrderByDescending(r => r.CreatedAt).FirstOrDefault();
+        var ordered = active.OrderByDescending(r => r.CreatedAt).ToList();
+
+        if (role.Equals("Admin", StringComparison.OrdinalIgnoreCase))
+            return ordered.FirstOrDefault();
+
+        if (role.Equals("Driver", StringComparison.OrdinalIgnoreCase))
+        {
+            // Prioritize driver's own assigned trip; otherwise show the latest incoming searching offer
+            var assigned = ordered.FirstOrDefault(r => r.DriverUserId == userId);
+            var incoming = assigned ?? ordered.FirstOrDefault(r =>
+                r.Status == "searching" && (string.IsNullOrEmpty(r.DriverUserId) || r.DriverUserId == userId));
+            return incoming?.WithMaskedOtp();
+        }
+
+        return ordered.FirstOrDefault(r => r.RiderUserId == userId);
     }
 
     public Task<Ride?> GetRideByIdAsync(string id, CancellationToken ct = default) =>
@@ -117,8 +155,6 @@ public sealed class EfRideStoreService(RideFlowDbContext db) : IRideStoreService
         var driverShare = Math.Max(0m, ride.Fare - platformCommission);
         var isCash = ride.PaymentMethod.Equals("Cash", StringComparison.OrdinalIgnoreCase);
 
-        // Online (UPI/Card/Wallet): platform collects gross fare & credits DriverShare to Driver Wallet.
-        // Cash: driver collected gross cash directly, so platform debits its commission from Driver Wallet.
         var walletDelta = isCash ? -platformCommission : driverShare;
 
         driver.EarningsToday += driverShare;

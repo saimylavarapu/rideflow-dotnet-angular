@@ -106,9 +106,10 @@ import { DriverProfile, Ride } from '../../models/rideflow.models';
 
           @if (activeRide.status === 'arrived') {
             <div class="otp-verify">
-              <label for="input-driver-otp">
-                Enter Rider 4-digit PIN (Hint: <strong id="driver-otp-hint">{{ activeRide.otp }}</strong>)
-              </label>
+              <label for="input-driver-otp">Enter Rider's 4-digit Start PIN</label>
+              <p class="muted-note" style="margin: 2px 0 8px;">
+                Ask the passenger for the 4-digit PIN displayed on their Rider screen (5 attempts max).
+              </p>
               <div class="promo-box">
                 <input
                   id="input-driver-otp"

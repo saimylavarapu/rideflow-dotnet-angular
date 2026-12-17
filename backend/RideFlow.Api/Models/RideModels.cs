@@ -23,12 +23,16 @@ public sealed class DriverProfile
 
 public sealed class Ride
 {
+    public const int MaxOtpAttempts = 5;
+
     [Key]
     public string Id { get; set; } = string.Empty;
 
     public string RiderUserId { get; set; } = string.Empty;
     public string? DriverUserId { get; set; }
     public string Otp { get; set; } = string.Empty;
+    public int OtpAttempts { get; set; }
+    public DateTimeOffset? OtpExpiresAt { get; set; }
     public string PickupId { get; set; } = string.Empty;
     public string PickupName { get; set; } = string.Empty;
     public double? PickupLat { get; set; }
@@ -54,10 +58,42 @@ public sealed class Ride
     public string DriverPlate { get; set; } = string.Empty;
     public bool DriverControlled { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
-}
 
-public sealed class RideFlowStore
-{
-    public DriverProfile DriverProfile { get; set; } = new();
-    public List<Ride> Rides { get; set; } = new();
+    /// <summary>
+    /// Returns a detached copy with Otp masked so Driver clients never receive the rider's PIN.
+    /// </summary>
+    public Ride WithMaskedOtp() => new()
+    {
+        Id = Id,
+        RiderUserId = RiderUserId,
+        DriverUserId = DriverUserId,
+        Otp = "••••",
+        OtpAttempts = OtpAttempts,
+        OtpExpiresAt = OtpExpiresAt,
+        PickupId = PickupId,
+        PickupName = PickupName,
+        PickupLat = PickupLat,
+        PickupLng = PickupLng,
+        DropoffId = DropoffId,
+        DropoffName = DropoffName,
+        DropoffLat = DropoffLat,
+        DropoffLng = DropoffLng,
+        TierId = TierId,
+        TierName = TierName,
+        DistanceKm = DistanceKm,
+        DurationMin = DurationMin,
+        RawFare = RawFare,
+        Discount = Discount,
+        Fare = Fare,
+        Tip = Tip,
+        PaymentMethod = PaymentMethod,
+        Status = Status,
+        Rating = Rating,
+        DriverName = DriverName,
+        DriverRating = DriverRating,
+        DriverVehicle = DriverVehicle,
+        DriverPlate = DriverPlate,
+        DriverControlled = DriverControlled,
+        CreatedAt = CreatedAt,
+    };
 }

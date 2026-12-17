@@ -70,14 +70,29 @@ public sealed class RideFlowDbContext(DbContextOptions<RideFlowDbContext> option
 
 public static class DbInitializer
 {
-    public static async Task InitializeAsync(IServiceProvider services)
+    public static async Task InitializeAsync(IServiceProvider services, bool seedDemoData = true)
     {
         using var scope = services.CreateScope();
         var env = scope.ServiceProvider.GetRequiredService<IHostEnvironment>();
         Directory.CreateDirectory(Path.Combine(env.ContentRootPath, "Data"));
 
         var db = scope.ServiceProvider.GetRequiredService<RideFlowDbContext>();
-        await db.Database.EnsureCreatedAsync();
+        var rawConn = db.Database.GetConnectionString();
+        if (!string.IsNullOrWhiteSpace(rawConn))
+        {
+            var sqliteBuilder = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(rawConn);
+            if (!string.IsNullOrWhiteSpace(sqliteBuilder.DataSource) && sqliteBuilder.DataSource != ":memory:")
+            {
+                var fullPath = Path.IsPathRooted(sqliteBuilder.DataSource)
+                    ? sqliteBuilder.DataSource
+                    : Path.GetFullPath(sqliteBuilder.DataSource);
+                var dir = Path.GetDirectoryName(fullPath);
+                if (!string.IsNullOrWhiteSpace(dir))
+                    Directory.CreateDirectory(dir);
+            }
+        }
+
+        await db.Database.MigrateAsync();
 
         if (!await db.PlatformSettings.AnyAsync())
         {
@@ -94,7 +109,7 @@ public static class DbInitializer
             await db.SaveChangesAsync();
         }
 
-        if (!await db.Users.AnyAsync())
+        if (seedDemoData && !await db.Users.AnyAsync())
         {
             var hasher = new PasswordHasher<AppUser>();
 

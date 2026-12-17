@@ -35,7 +35,7 @@ public sealed class PaymentsController(
         {
             var dp = await storeService.GetDriverProfileAsync(userId, ct);
             var driverTxns = orderedTxns
-                .Where(t => t.DriverUserId == dp.UserId || t.DriverName == dp.Name)
+                .Where(t => t.DriverUserId == dp.UserId)
                 .ToList();
             var payouts = (await db.DriverPayouts.AsNoTracking()
                 .Where(p => p.DriverUserId == dp.UserId)
@@ -53,9 +53,10 @@ public sealed class PaymentsController(
             ));
         }
 
+        // Strict multi-user isolation: Riders see only their own payment records; Admin sees all
         var visibleTxns = role.Equals("Admin", StringComparison.OrdinalIgnoreCase)
             ? orderedTxns
-            : orderedTxns.Where(t => t.RiderUserId == userId || t.RiderUserId == "user-rider-demo").ToList();
+            : orderedTxns.Where(t => t.RiderUserId == userId).ToList();
 
         var totalPaid = visibleTxns
             .Where(t => !t.Status.Equals("Refunded", StringComparison.OrdinalIgnoreCase))
@@ -101,7 +102,8 @@ public sealed class PaymentsController(
         db.DriverPayouts.Add(payout);
         await db.SaveChangesAsync(ct);
 
-        await hubContext.Clients.All.SendAsync("DriverProfileUpdated", dp, ct);
+        await hubContext.Clients.Group(RideHub.UserGroup(dp.UserId)).SendAsync("DriverProfileUpdated", dp, ct);
+        await hubContext.Clients.Group(RideHub.AdminRoleGroup).SendAsync("DriverProfileUpdated", dp, ct);
         return Ok(new WithdrawResponse(payout, dp));
     }
 }

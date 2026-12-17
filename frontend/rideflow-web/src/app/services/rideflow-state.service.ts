@@ -114,6 +114,8 @@ export class RideFlowStateService implements OnDestroy {
     if (!this.auth.isAuthenticated()) {
       this.rides.set([]);
       this.driverProfile.set(null);
+      this.clearActiveRideState();
+      this.pendingReceipt.set(null);
       return;
     }
 
@@ -123,8 +125,11 @@ export class RideFlowStateService implements OnDestroy {
       next: (res) => {
         if (res?.ride) {
           this.hydrateActiveRide(res);
+        } else {
+          this.clearActiveRideState();
         }
       },
+      error: () => this.clearActiveRideState(),
     });
 
     if (this.auth.isDriver()) {
@@ -421,7 +426,11 @@ export class RideFlowStateService implements OnDestroy {
         if (res.ride.status === 'enroute_pickup') {
           this.showToast(`${res.ride.driverName} is heading to pickup!`);
         } else if (res.ride.status === 'arrived') {
-          this.showToast(`Driver arrived! Share PIN ${res.ride.otp} to begin.`);
+          this.showToast(
+            this.auth.isDriver()
+              ? 'Arrived at pickup — ask the rider for their 4-digit PIN.'
+              : `Driver arrived! Share PIN ${res.ride.otp} to begin.`
+          );
         } else if (res.ride.status === 'in_trip') {
           this.showToast('PIN verified — heading to your destination!');
         }
