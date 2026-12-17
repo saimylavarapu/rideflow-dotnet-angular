@@ -6,15 +6,21 @@ namespace RideFlow.Api.Dtos;
 public sealed record CityDataResponse(
     IReadOnlyList<Landmark> Landmarks,
     IReadOnlyList<RoadEdge> Roads,
-    IReadOnlyList<GeoFeature> Features,
-    IReadOnlyList<VehicleTier> Tiers
+    IReadOnlyList<VehicleTier> Tiers,
+    MapPoint Center
 );
 
 public sealed record FareEstimateRequest(
     [Required] string PickupId,
     [Required] string DropoffId,
     double Surge = 1.0,
-    string? PromoCode = null
+    string? PromoCode = null,
+    double? PickupLat = null,
+    double? PickupLng = null,
+    string? PickupName = null,
+    double? DropoffLat = null,
+    double? DropoffLng = null,
+    string? DropoffName = null
 );
 
 public sealed record TierEstimateDto(
@@ -47,7 +53,13 @@ public sealed record CreateRideRequest(
     string PaymentMethod = "UPI",
     double Surge = 1.0,
     string? PromoCode = null,
-    bool DriverControlled = false
+    bool DriverControlled = false,
+    double? PickupLat = null,
+    double? PickupLng = null,
+    string? PickupName = null,
+    double? DropoffLat = null,
+    double? DropoffLng = null,
+    string? DropoffName = null
 );
 
 public sealed record CreateRideResponse(

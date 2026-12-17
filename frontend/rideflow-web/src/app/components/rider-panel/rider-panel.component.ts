@@ -4,6 +4,7 @@ import {
   FareEstimateResponse,
   Landmark,
   PickTarget,
+  PlaceSearchResult,
   Ride,
   TierEstimate,
 } from '../../models/rideflow.models';
@@ -36,6 +37,9 @@ import {
                 [ngModel]="pickupId"
                 (ngModelChange)="pickupChange.emit($event)"
               >
+                @if (customPickup) {
+                  <option [value]="customPickup.id">Pin: {{ customPickup.name }}</option>
+                }
                 @for (lm of landmarks; track lm.id) {
                   <option [value]="lm.id">{{ lm.name }} ({{ lm.area }})</option>
                 }
@@ -72,6 +76,9 @@ import {
                 [ngModel]="dropoffId"
                 (ngModelChange)="dropoffChange.emit($event)"
               >
+                @if (customDropoff) {
+                  <option [value]="customDropoff.id">Pin: {{ customDropoff.name }}</option>
+                }
                 @for (lm of landmarks; track lm.id) {
                   <option [value]="lm.id">{{ lm.name }} ({{ lm.area }})</option>
                 }
@@ -275,6 +282,8 @@ export class RiderPanelComponent {
   @Input() landmarks: Landmark[] = [];
   @Input() pickupId = 'indiranagar';
   @Input() dropoffId = 'koramangala';
+  @Input() customPickup: PlaceSearchResult | null = null;
+  @Input() customDropoff: PlaceSearchResult | null = null;
   @Input() selectedTierId = 'go';
   @Input() paymentMethod = 'UPI';
   @Input() estimate: FareEstimateResponse | null = null;

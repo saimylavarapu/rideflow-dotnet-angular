@@ -31,8 +31,12 @@ public sealed class Ride
     public string Otp { get; set; } = string.Empty;
     public string PickupId { get; set; } = string.Empty;
     public string PickupName { get; set; } = string.Empty;
+    public double? PickupLat { get; set; }
+    public double? PickupLng { get; set; }
     public string DropoffId { get; set; } = string.Empty;
     public string DropoffName { get; set; } = string.Empty;
+    public double? DropoffLat { get; set; }
+    public double? DropoffLng { get; set; }
     public string TierId { get; set; } = "go";
     public string TierName { get; set; } = "RideGo";
     public double DistanceKm { get; set; }

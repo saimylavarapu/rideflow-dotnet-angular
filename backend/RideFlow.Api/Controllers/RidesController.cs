@@ -26,9 +26,11 @@ public sealed class RidesController(
     [AllowAnonymous]
     [ProducesResponseType(typeof(FareEstimateResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<FareEstimateResponse> Estimate([FromBody] FareEstimateRequest request)
+    public async Task<ActionResult<FareEstimateResponse>> Estimate(
+        [FromBody] FareEstimateRequest request,
+        CancellationToken ct)
     {
-        var result = routingService.CalculateEstimates(request);
+        var result = await routingService.CalculateEstimatesAsync(request, ct);
         if (result is null)
             return BadRequest(new { error = "Select two different valid locations for pickup and drop-off." });
 
@@ -54,11 +56,18 @@ public sealed class RidesController(
         if (active is null)
             return NoContent();
 
-        var route = routingService.FindShortestRoute(active.PickupId, active.DropoffId);
+        var customStart = active.PickupLat.HasValue && active.PickupLng.HasValue
+            ? new MapPoint(active.PickupLat.Value, active.PickupLng.Value)
+            : null;
+        var customEnd = active.DropoffLat.HasValue && active.DropoffLng.HasValue
+            ? new MapPoint(active.DropoffLat.Value, active.DropoffLng.Value)
+            : null;
+
+        var route = await routingService.FindShortestRouteAsync(active.PickupId, active.DropoffId, customStart, customEnd, ct);
         if (route is null)
             return NoContent();
 
-        var approach = routingService.BuildApproachRoute(active.PickupId, active.DropoffId);
+        var approach = await routingService.BuildApproachRouteAsync(active.PickupId, active.DropoffId, customStart, ct);
         return Ok(new CreateRideResponse(active, route, approach));
     }
 
@@ -70,14 +79,36 @@ public sealed class RidesController(
         [FromBody] CreateRideRequest request,
         CancellationToken ct)
     {
-        var estimate = routingService.CalculateEstimates(
-            new FareEstimateRequest(request.PickupId, request.DropoffId, request.Surge, request.PromoCode));
+        var estimate = await routingService.CalculateEstimatesAsync(
+            new FareEstimateRequest(
+                request.PickupId,
+                request.DropoffId,
+                request.Surge,
+                request.PromoCode,
+                request.PickupLat,
+                request.PickupLng,
+                request.PickupName,
+                request.DropoffLat,
+                request.DropoffLng,
+                request.DropoffName),
+            ct);
 
         if (estimate is null)
             return BadRequest(new { error = "Pickup and drop-off must be two different valid locations." });
 
-        var pickup = routingService.GetLandmark(request.PickupId)!;
-        var dropoff = routingService.GetLandmark(request.DropoffId)!;
+        var pickupHub = routingService.GetLandmark(request.PickupId);
+        var dropoffHub = routingService.GetLandmark(request.DropoffId);
+        var pickupLat = request.PickupLat ?? pickupHub?.Lat;
+        var pickupLng = request.PickupLng ?? pickupHub?.Lng;
+        var dropoffLat = request.DropoffLat ?? dropoffHub?.Lat;
+        var dropoffLng = request.DropoffLng ?? dropoffHub?.Lng;
+        var pickupName = !string.IsNullOrWhiteSpace(request.PickupName)
+            ? request.PickupName.Trim()
+            : pickupHub?.Name ?? "Pinned Pickup";
+        var dropoffName = !string.IsNullOrWhiteSpace(request.DropoffName)
+            ? request.DropoffName.Trim()
+            : dropoffHub?.Name ?? "Pinned Drop-off";
+
         var tierEstimate = estimate.Estimates.FirstOrDefault(e =>
             e.TierId.Equals(request.TierId, StringComparison.OrdinalIgnoreCase)) ?? estimate.Estimates[2];
 
@@ -104,10 +135,14 @@ public sealed class RidesController(
             RiderUserId = userId,
             DriverUserId = driverUserId,
             Otp = RandomNumberGenerator.GetInt32(1000, 10000).ToString(),
-            PickupId = pickup.Id,
-            PickupName = pickup.Name,
-            DropoffId = dropoff.Id,
-            DropoffName = dropoff.Name,
+            PickupId = request.PickupId,
+            PickupName = pickupName,
+            PickupLat = pickupLat,
+            PickupLng = pickupLng,
+            DropoffId = request.DropoffId,
+            DropoffName = dropoffName,
+            DropoffLat = dropoffLat,
+            DropoffLng = dropoffLng,
             TierId = tierEstimate.TierId,
             TierName = tierEstimate.Name,
             DistanceKm = estimate.Route.DistanceKm,
@@ -126,7 +161,10 @@ public sealed class RidesController(
         };
 
         await storeService.AddRideAsync(ride, ct);
-        var approach = routingService.BuildApproachRoute(pickup.Id, dropoff.Id);
+        var customPickup = pickupLat.HasValue && pickupLng.HasValue
+            ? new MapPoint(pickupLat.Value, pickupLng.Value)
+            : null;
+        var approach = await routingService.BuildApproachRouteAsync(request.PickupId, request.DropoffId, customPickup, ct);
         var payload = new CreateRideResponse(ride, estimate.Route, approach);
 
         await hubContext.Clients.All.SendAsync("RideCreated", payload, ct);

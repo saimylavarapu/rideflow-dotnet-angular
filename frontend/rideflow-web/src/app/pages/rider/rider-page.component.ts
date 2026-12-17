@@ -13,6 +13,8 @@ import { RiderPanelComponent } from '../../components/rider-panel/rider-panel.co
       [landmarks]="state.cityData()?.landmarks ?? []"
       [pickupId]="state.pickupId()"
       [dropoffId]="state.dropoffId()"
+      [customPickup]="state.customPickup()"
+      [customDropoff]="state.customDropoff()"
       [selectedTierId]="state.selectedTierId()"
       [paymentMethod]="state.paymentMethod()"
       [estimate]="state.estimate()"

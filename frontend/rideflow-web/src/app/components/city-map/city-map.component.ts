@@ -7,469 +7,401 @@ import {
   OnChanges,
   OnDestroy,
   Output,
+  SimpleChanges,
   ViewChild,
+  inject,
+  signal,
 } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import * as L from 'leaflet';
 import {
   ActiveCarPosition,
-  GeoFeature,
   Landmark,
   MapPoint,
   PickTarget,
-  RoadEdge,
+  PlaceSearchResult,
 } from '../../models/rideflow.models';
-
-interface AmbientCar {
-  fromId: string;
-  toId: string;
-  t: number;
-  dir: number;
-  speed: number;
-}
+import { RideFlowApiService } from '../../services/rideflow-api.service';
 
 @Component({
   selector: 'app-city-map',
   standalone: true,
+  imports: [FormsModule],
   template: `
-    <section class="map-stage" aria-label="Interactive Bengaluru map">
-      <canvas
-        #mapCanvas
-        class="city-canvas"
-        aria-label="Interactive city street map"
-        (mousemove)="onMouseMove($event)"
-        (mouseleave)="hoveredId = null"
-        (click)="onCanvasClick($event)"
-      ></canvas>
+    <section class="map-stage" [class.map-dark]="theme === 'dark'" aria-label="Interactive OpenStreetMap">
+      <div #mapContainer class="leaflet-host" aria-label="OpenStreetMap interactive street map"></div>
+
+      <!-- Live OpenStreetMap Place Search Overlay -->
+      <div class="map-search-wrap">
+        <div class="map-search-bar">
+          <input
+            id="map-search-input"
+            type="text"
+            placeholder="Search any street, tech park, or airport in India..."
+            [(ngModel)]="searchQuery"
+            (keyup.enter)="runSearch()"
+          />
+          <button id="btn-map-search" type="button" class="mini-btn" (click)="runSearch()">Search</button>
+          <button
+            id="btn-gps-locate"
+            type="button"
+            class="mini-btn"
+            title="Use my current GPS location as Pickup"
+            (click)="locateMe()"
+          >
+            GPS
+          </button>
+        </div>
+
+        @if (searchResults().length) {
+          <div class="map-search-results">
+            @for (place of searchResults(); track place.id) {
+              <div class="search-result-row">
+                <div class="search-result-info">
+                  <strong>{{ place.name }}</strong>
+                  <span>{{ place.area }}</span>
+                </div>
+                <div class="search-result-actions">
+                  <button type="button" class="mini-btn" (click)="pickSearchResult(place, 'pickup')">Pickup</button>
+                  <button type="button" class="mini-btn" (click)="pickSearchResult(place, 'dropoff')">Drop</button>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </div>
 
       @if (pickTarget) {
         <div class="map-banner" role="status">
-          <span>Click any landmark on the map to set {{ pickTarget === 'pickup' ? 'Pickup' : 'Drop-off' }}</span>
+          <span>Click anywhere on the map to set {{ pickTarget === 'pickup' ? 'Pickup' : 'Drop-off' }}</span>
           <button type="button" class="mini-btn" (click)="cancelPick.emit()">Done</button>
         </div>
       }
 
       <div class="map-controls">
-        <button type="button" class="map-ctrl-btn" aria-label="Zoom in" (click)="adjustZoom(0.15)">+</button>
-        <button type="button" class="map-ctrl-btn" aria-label="Zoom out" (click)="adjustZoom(-0.15)">−</button>
-        <button type="button" class="map-ctrl-btn" aria-label="Reset map view" (click)="resetZoom()">⌖</button>
+        <button type="button" class="map-ctrl-btn" aria-label="Zoom in" (click)="zoomIn()">+</button>
+        <button type="button" class="map-ctrl-btn" aria-label="Zoom out" (click)="zoomOut()">−</button>
+        <button type="button" class="map-ctrl-btn" aria-label="Fit route" (click)="fitRoute()">⌖</button>
       </div>
 
       <div class="map-legend">
         <span><i class="legend-dot pickup"></i> Pickup</span>
         <span><i class="legend-dot dropoff"></i> Drop-off</span>
-        <span><i class="legend-dot car"></i> Nearby Drivers</span>
+        <span><i class="legend-dot car"></i> Drivers</span>
+        @if (routeSource) {
+          <span class="route-source-tag">{{ routeSource === 'osrm' ? 'Live Road Route' : 'City Route' }}</span>
+        }
       </div>
     </section>
   `,
 })
 export class CityMapComponent implements AfterViewInit, OnChanges, OnDestroy {
-  @ViewChild('mapCanvas', { static: true }) canvasRef!: ElementRef<HTMLCanvasElement>;
+  @ViewChild('mapContainer', { static: true }) mapContainer!: ElementRef<HTMLDivElement>;
 
   @Input() landmarks: Landmark[] = [];
-  @Input() roads: RoadEdge[] = [];
-  @Input() features: GeoFeature[] = [];
-  @Input() pickupId = 'indiranagar';
-  @Input() dropoffId = 'koramangala';
+  @Input() center: MapPoint = { lat: 12.9716, lng: 77.5946 };
+  @Input() pickupPoint: MapPoint | null = null;
+  @Input() pickupLabel = 'Pickup';
+  @Input() dropoffPoint: MapPoint | null = null;
+  @Input() dropoffLabel = 'Drop-off';
   @Input() routePoints: MapPoint[] = [];
   @Input() approachPoints: MapPoint[] = [];
   @Input() activeCar: ActiveCarPosition | null = null;
   @Input() pickTarget: PickTarget = null;
+  @Input() routeSource: string | null = null;
   @Input() theme: 'light' | 'dark' = 'light';
 
   @Output() landmarkClicked = new EventEmitter<string>();
+  @Output() mapPointPicked = new EventEmitter<{ lat: number; lng: number; label: string; target: PickTarget }>();
+  @Output() searchPlaceSelected = new EventEmitter<{ place: PlaceSearchResult; target: 'pickup' | 'dropoff' }>();
   @Output() cancelPick = new EventEmitter<void>();
 
-  hoveredId: string | null = null;
+  private readonly api = inject(RideFlowApiService);
 
-  private ctx: CanvasRenderingContext2D | null = null;
-  private width = 640;
-  private height = 520;
-  private zoom = 1;
-  private pulse = 0;
-  private rafId: number | null = null;
-  private resizeObserver: ResizeObserver | null = null;
-  private ambientCars: AmbientCar[] = [];
+  searchQuery = '';
+  readonly searchResults = signal<PlaceSearchResult[]>([]);
+
+  private map: L.Map | null = null;
+  private hubLayer = L.layerGroup();
+  private routeLayer = L.layerGroup();
+  private pinLayer = L.layerGroup();
+  private ambientLayer = L.layerGroup();
+  private activeCarMarker: L.Marker | null = null;
+  private ambientTimer: ReturnType<typeof setInterval> | null = null;
+  private ambientVehicles: Array<{ marker: L.Marker; lat: number; lng: number; dLat: number; dLng: number }> = [];
+  private lastRouteSignature = '';
 
   ngAfterViewInit(): void {
-    const canvas = this.canvasRef.nativeElement;
-    this.ctx = canvas.getContext('2d');
-    this.initAmbientCars();
-    this.resize();
+    this.map = L.map(this.mapContainer.nativeElement, {
+      center: [this.center.lat, this.center.lng],
+      zoom: 12,
+      zoomControl: false,
+      attributionControl: true,
+    });
 
-    if (typeof ResizeObserver !== 'undefined' && canvas.parentElement) {
-      this.resizeObserver = new ResizeObserver(() => this.resize());
-      this.resizeObserver.observe(canvas.parentElement);
-    }
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors',
+    }).addTo(this.map);
 
-    const loop = () => {
-      this.pulse = (this.pulse + 0.03) % (Math.PI * 2);
-      for (const car of this.ambientCars) {
-        car.t += car.speed * car.dir;
-        if (car.t >= 1) {
-          car.t = 1;
-          car.dir = -1;
-        } else if (car.t <= 0) {
-          car.t = 0;
-          car.dir = 1;
-        }
-      }
-      this.draw();
-      this.rafId = requestAnimationFrame(loop);
-    };
-    this.rafId = requestAnimationFrame(loop);
+    this.hubLayer.addTo(this.map);
+    this.routeLayer.addTo(this.map);
+    this.ambientLayer.addTo(this.map);
+    this.pinLayer.addTo(this.map);
+
+    this.map.on('click', (ev: L.LeafletMouseEvent) => {
+      const lat = Number(ev.latlng.lat.toFixed(5));
+      const lng = Number(ev.latlng.lng.toFixed(5));
+      const label = `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      this.mapPointPicked.emit({ lat, lng, label, target: this.pickTarget });
+    });
+
+    this.renderHubs();
+    this.initAmbientDrivers();
+    this.renderRouteAndPins(true);
+
+    setTimeout(() => this.map?.invalidateSize(), 150);
   }
 
-  ngOnChanges(): void {
-    if (this.roads.length && !this.ambientCars.length) {
-      this.initAmbientCars();
+  ngOnChanges(changes: SimpleChanges): void {
+    if (!this.map) return;
+
+    if (changes['landmarks']) {
+      this.renderHubs();
+      if (!this.ambientVehicles.length) this.initAmbientDrivers();
+    }
+
+    if (
+      changes['routePoints'] ||
+      changes['approachPoints'] ||
+      changes['pickupPoint'] ||
+      changes['dropoffPoint'] ||
+      changes['theme']
+    ) {
+      this.renderRouteAndPins(Boolean(changes['routePoints'] || changes['pickupPoint'] || changes['dropoffPoint']));
+    }
+
+    if (changes['activeCar']) {
+      this.renderActiveCar();
     }
   }
 
   ngOnDestroy(): void {
-    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-    this.resizeObserver?.disconnect();
+    if (this.ambientTimer) clearInterval(this.ambientTimer);
+    this.map?.remove();
+    this.map = null;
   }
 
-  adjustZoom(delta: number): void {
-    this.zoom = Math.max(0.85, Math.min(1.45, Number((this.zoom + delta).toFixed(2))));
+  zoomIn(): void {
+    this.map?.zoomIn();
   }
 
-  resetZoom(): void {
-    this.zoom = 1;
+  zoomOut(): void {
+    this.map?.zoomOut();
   }
 
-  onMouseMove(event: MouseEvent): void {
-    const pt = this.clientToMap(event.clientX, event.clientY);
-    const hit = this.findNearestLandmark(pt.x, pt.y, 38);
-    this.hoveredId = hit ? hit.id : null;
-    this.canvasRef.nativeElement.style.cursor = hit
-      ? 'pointer'
-      : this.pickTarget
-        ? 'crosshair'
-        : 'default';
-  }
-
-  onCanvasClick(event: MouseEvent): void {
-    const pt = this.clientToMap(event.clientX, event.clientY);
-    const hit = this.findNearestLandmark(pt.x, pt.y, 46);
-    if (hit) {
-      this.landmarkClicked.emit(hit.id);
+  fitRoute(): void {
+    if (!this.map) return;
+    const coords = this.collectFocusLatLngs();
+    if (coords.length >= 2) {
+      this.map.fitBounds(L.latLngBounds(coords), { padding: [56, 56], maxZoom: 15 });
+    } else if (coords.length === 1) {
+      this.map.setView(coords[0], 14);
+    } else {
+      this.map.setView([this.center.lat, this.center.lng], 12);
     }
   }
 
-  private initAmbientCars(): void {
-    this.ambientCars = this.roads.slice(0, 7).map((edge, idx) => ({
-      fromId: edge.fromId,
-      toId: edge.toId,
-      t: (idx * 0.17) % 1,
-      dir: idx % 2 === 0 ? 1 : -1,
-      speed: 0.0007 + (idx % 3) * 0.00025,
-    }));
+  runSearch(): void {
+    const q = this.searchQuery.trim();
+    if (q.length < 2) {
+      this.searchResults.set([]);
+      return;
+    }
+    this.api.searchPlaces(q).subscribe({
+      next: (items) => this.searchResults.set(items),
+      error: () => this.searchResults.set([]),
+    });
   }
 
-  private resize(): void {
-    const canvas = this.canvasRef.nativeElement;
-    const parent = canvas.parentElement;
-    if (!parent || !this.ctx) return;
-
-    const rect = parent.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.width = Math.max(300, rect.width);
-    this.height = Math.max(280, rect.height);
-    canvas.width = Math.round(this.width * dpr);
-    canvas.height = Math.round(this.height * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  pickSearchResult(place: PlaceSearchResult, target: 'pickup' | 'dropoff'): void {
+    this.searchResults.set([]);
+    this.searchQuery = '';
+    this.searchPlaceSelected.emit({ place, target });
+    this.map?.setView([place.lat, place.lng], 14);
   }
 
-  private getTransform(): { scale: number; offsetX: number; offsetY: number } {
-    const pad = 28;
-    const base = Math.min((this.width - pad * 2) / 1000, (this.height - pad * 2) / 720);
-    const scale = base * this.zoom;
-    return {
-      scale,
-      offsetX: (this.width - 1000 * scale) / 2,
-      offsetY: (this.height - 720 * scale) / 2,
-    };
-  }
-
-  private mapToScreen(x: number, y: number): MapPoint {
-    const { scale, offsetX, offsetY } = this.getTransform();
-    return { x: offsetX + x * scale, y: offsetY + y * scale };
-  }
-
-  private clientToMap(clientX: number, clientY: number): MapPoint {
-    const rect = this.canvasRef.nativeElement.getBoundingClientRect();
-    const { scale, offsetX, offsetY } = this.getTransform();
-    return {
-      x: (clientX - rect.left - offsetX) / scale,
-      y: (clientY - rect.top - offsetY) / scale,
-    };
-  }
-
-  private findLandmark(id: string): Landmark | undefined {
-    return this.landmarks.find((l) => l.id === id);
-  }
-
-  private findNearestLandmark(mx: number, my: number, radius: number): Landmark | null {
-    let best: Landmark | null = null;
-    let minD = radius;
-    for (const lm of this.landmarks) {
-      const d = Math.hypot(lm.x - mx, lm.y - my);
-      if (d < minD) {
-        minD = d;
-        best = lm;
+  locateMe(): void {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(5));
+        const lng = Number(pos.coords.longitude.toFixed(5));
+        this.mapPointPicked.emit({
+          lat,
+          lng,
+          label: 'My Live GPS Location',
+          target: 'pickup',
+        });
+        this.map?.setView([lat, lng], 14);
+      },
+      () => {
+        // Fallback smoothly to Bengaluru center if browser denies geolocation
+        this.map?.setView([this.center.lat, this.center.lng], 12);
       }
-    }
-    return best;
+    );
   }
 
-  private draw(): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    const isDark = this.theme === 'dark';
-    const p = isDark
-      ? {
-          bg: '#11161c',
-          block: '#181f27',
-          roadOuter: '#252f3a',
-          roadInner: '#1e2731',
-          park: '#153126',
-          parkStroke: '#1f4d3b',
-          lake: '#132a3e',
-          lakeStroke: '#1d4466',
-          routeMain: '#10b981',
-          routeGlow: 'rgba(16, 185, 129, 0.28)',
-          approach: '#f59e0b',
-          nodeBg: '#1e2731',
-          nodeBorder: '#475569',
-          labelBg: 'rgba(17, 22, 28, 0.90)',
-          labelText: '#e2e8f0',
-          pickup: '#10b981',
-          dropoff: '#f8fafc',
-          dropoffText: '#0f172a',
-          ambientCar: '#94a3b8',
-          activeCar: '#ffffff',
-          activeCarAccent: '#10b981',
+  private renderHubs(): void {
+    this.hubLayer.clearLayers();
+    for (const lm of this.landmarks) {
+      const marker = L.circleMarker([lm.lat, lm.lng], {
+        radius: 5.5,
+        color: '#0f172a',
+        weight: 1.5,
+        fillColor: '#ffffff',
+        fillOpacity: 0.95,
+      });
+      marker.bindTooltip(`${lm.name} (${lm.area})`, { direction: 'top', offset: [0, -6] });
+      marker.on('click', (ev: L.LeafletMouseEvent) => {
+        L.DomEvent.stopPropagation(ev);
+        this.landmarkClicked.emit(lm.id);
+      });
+      marker.addTo(this.hubLayer);
+    }
+  }
+
+  private initAmbientDrivers(): void {
+    if (!this.landmarks.length || !this.map) return;
+    this.ambientLayer.clearLayers();
+    this.ambientVehicles = [];
+
+    const seeds = this.landmarks.slice(0, 6);
+    for (let i = 0; i < seeds.length; i++) {
+      const lm = seeds[i];
+      const lat = lm.lat + (i % 2 === 0 ? 0.004 : -0.004);
+      const lng = lm.lng + (i % 3 === 0 ? 0.004 : -0.003);
+      const icon = L.divIcon({
+        className: 'rf-ambient-car',
+        html: '<div class="rf-car-dot"></div>',
+        iconSize: [12, 12],
+        iconAnchor: [6, 6],
+      });
+      const marker = L.marker([lat, lng], { icon, interactive: false }).addTo(this.ambientLayer);
+      this.ambientVehicles.push({
+        marker,
+        lat,
+        lng,
+        dLat: (i % 2 === 0 ? 1 : -1) * 0.00018,
+        dLng: (i % 3 === 0 ? 1 : -1) * 0.00022,
+      });
+    }
+
+    if (this.ambientTimer) clearInterval(this.ambientTimer);
+    let step = 0;
+    this.ambientTimer = setInterval(() => {
+      step++;
+      for (const v of this.ambientVehicles) {
+        if (step % 40 === 0) {
+          v.dLat = -v.dLat;
+          v.dLng = -v.dLng;
         }
-      : {
-          bg: '#eef2f5',
-          block: '#e3e9ee',
-          roadOuter: '#ffffff',
-          roadInner: '#cbd5e1',
-          park: '#d5f0e1',
-          parkStroke: '#a7e0c2',
-          lake: '#cde6f8',
-          lakeStroke: '#9bcbee',
-          routeMain: '#0f172a',
-          routeGlow: 'rgba(15, 23, 42, 0.14)',
-          approach: '#059669',
-          nodeBg: '#ffffff',
-          nodeBorder: '#94a3b8',
-          labelBg: 'rgba(255, 255, 255, 0.94)',
-          labelText: '#0f172a',
-          pickup: '#059669',
-          dropoff: '#0f172a',
-          dropoffText: '#ffffff',
-          ambientCar: '#475569',
-          activeCar: '#0f172a',
-          activeCarAccent: '#10b981',
-        };
-
-    const { scale } = this.getTransform();
-
-    ctx.fillStyle = p.bg;
-    ctx.fillRect(0, 0, this.width, this.height);
-
-    // Urban blocks
-    ctx.fillStyle = p.block;
-    for (let gx = 40; gx < 1000; gx += 95) {
-      for (let gy = 40; gy < 720; gy += 88) {
-        const s = this.mapToScreen(gx, gy);
-        ctx.beginPath();
-        ctx.roundRect(s.x, s.y, 58 * scale, 48 * scale, 6 * scale);
-        ctx.fill();
+        v.lat += v.dLat;
+        v.lng += v.dLng;
+        v.marker.setLatLng([v.lat, v.lng]);
       }
-    }
+    }, 500);
+  }
 
-    // Parks & Lakes
-    for (const feat of this.features) {
-      const c = this.mapToScreen(feat.x, feat.y);
-      ctx.beginPath();
-      ctx.ellipse(c.x, c.y, feat.rx * scale, feat.ry * scale, 0, 0, Math.PI * 2);
-      ctx.fillStyle = feat.type === 'park' ? p.park : p.lake;
-      ctx.fill();
-      ctx.strokeStyle = feat.type === 'park' ? p.parkStroke : p.lakeStroke;
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
+  private renderRouteAndPins(shouldFit: boolean): void {
+    this.routeLayer.clearLayers();
+    this.pinLayer.clearLayers();
 
-    // Roads
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const road of this.roads) {
-      const a = this.findLandmark(road.fromId);
-      const b = this.findLandmark(road.toId);
-      if (!a || !b) continue;
-      const sa = this.mapToScreen(a.x, a.y);
-      const sb = this.mapToScreen(b.x, b.y);
-
-      ctx.beginPath();
-      ctx.moveTo(sa.x, sa.y);
-      ctx.lineTo(sb.x, sb.y);
-      ctx.strokeStyle = p.roadInner;
-      ctx.lineWidth = Math.max(4, 9 * scale);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(sa.x, sa.y);
-      ctx.lineTo(sb.x, sb.y);
-      ctx.strokeStyle = p.roadOuter;
-      ctx.lineWidth = Math.max(2.5, 6 * scale);
-      ctx.stroke();
-    }
-
-    // Approach path
     if (this.approachPoints.length > 1) {
-      ctx.save();
-      ctx.beginPath();
-      this.approachPoints.forEach((pt, idx) => {
-        const s = this.mapToScreen(pt.x, pt.y);
-        if (idx === 0) ctx.moveTo(s.x, s.y);
-        else ctx.lineTo(s.x, s.y);
-      });
-      ctx.strokeStyle = p.approach;
-      ctx.lineWidth = Math.max(3, 5 * scale);
-      ctx.setLineDash([8, 6]);
-      ctx.stroke();
-      ctx.restore();
+      L.polyline(
+        this.approachPoints.map((p) => [p.lat, p.lng] as L.LatLngTuple),
+        { color: '#d97706', weight: 4, dashArray: '8 8', opacity: 0.9 }
+      ).addTo(this.routeLayer);
     }
 
-    // Selected trip route
     if (this.routePoints.length > 1) {
-      ctx.save();
-      ctx.beginPath();
-      this.routePoints.forEach((pt, idx) => {
-        const s = this.mapToScreen(pt.x, pt.y);
-        if (idx === 0) ctx.moveTo(s.x, s.y);
-        else ctx.lineTo(s.x, s.y);
+      const latLngs = this.routePoints.map((p) => [p.lat, p.lng] as L.LatLngTuple);
+      L.polyline(latLngs, {
+        color: this.theme === 'dark' ? '#10b981' : '#0f172a',
+        weight: 8,
+        opacity: 0.2,
+      }).addTo(this.routeLayer);
+
+      L.polyline(latLngs, {
+        color: this.theme === 'dark' ? '#10b981' : '#059669',
+        weight: 4.5,
+        opacity: 0.95,
+      }).addTo(this.routeLayer);
+    }
+
+    if (this.pickupPoint) {
+      const pickupIcon = L.divIcon({
+        className: 'rf-pin-wrapper',
+        html: `<div class="rf-pin pickup"><span class="rf-pin-pulse"></span><span class="rf-pin-core"></span></div>`,
+        iconSize: [20, 20],
+        iconAnchor: [10, 10],
       });
-      ctx.strokeStyle = p.routeGlow;
-      ctx.lineWidth = Math.max(10, 14 * scale);
-      ctx.stroke();
-
-      ctx.strokeStyle = p.routeMain;
-      ctx.lineWidth = Math.max(3.5, 5.5 * scale);
-      ctx.stroke();
-      ctx.restore();
+      L.marker([this.pickupPoint.lat, this.pickupPoint.lng], { icon: pickupIcon })
+        .bindTooltip(`Pickup · ${this.pickupLabel}`, { permanent: true, direction: 'top', offset: [0, -12], className: 'rf-map-label pickup-label' })
+        .addTo(this.pinLayer);
     }
 
-    // Ambient cruising cars
-    for (const car of this.ambientCars) {
-      const a = this.findLandmark(car.fromId);
-      const b = this.findLandmark(car.toId);
-      if (!a || !b) continue;
-      const x = a.x + (b.x - a.x) * car.t;
-      const y = a.y + (b.y - a.y) * car.t;
-      const baseAngle = Math.atan2(b.y - a.y, b.x - a.x);
-      const s = this.mapToScreen(x, y);
-      this.drawVehicle(ctx, s.x, s.y, car.dir === 1 ? baseAngle : baseAngle + Math.PI, p.ambientCar, false, p.activeCarAccent);
+    if (this.dropoffPoint) {
+      const dropIcon = L.divIcon({
+        className: 'rf-pin-wrapper',
+        html: `<div class="rf-pin dropoff"><span class="rf-pin-square"></span></div>`,
+        iconSize: [18, 18],
+        iconAnchor: [9, 9],
+      });
+      L.marker([this.dropoffPoint.lat, this.dropoffPoint.lng], { icon: dropIcon })
+        .bindTooltip(`Drop · ${this.dropoffLabel}`, { permanent: true, direction: 'top', offset: [0, -12], className: 'rf-map-label drop-label' })
+        .addTo(this.pinLayer);
     }
 
-    // Landmark nodes & labels
-    for (const lm of this.landmarks) {
-      const s = this.mapToScreen(lm.x, lm.y);
-      const isPickup = lm.id === this.pickupId;
-      const isDropoff = lm.id === this.dropoffId;
-      const isHover = lm.id === this.hoveredId;
-
-      if (isPickup) {
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, 11 + Math.sin(this.pulse) * 5, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(16, 185, 129, 0.25)';
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, 8, 0, Math.PI * 2);
-        ctx.fillStyle = p.pickup;
-        ctx.fill();
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = '#ffffff';
-        ctx.stroke();
-      } else if (isDropoff) {
-        ctx.fillStyle = p.dropoff;
-        ctx.strokeStyle = p.pickup;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(s.x - 8, s.y - 8, 16, 16, 4);
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, isHover ? 6.5 : 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = p.nodeBg;
-        ctx.fill();
-        ctx.strokeStyle = isHover ? p.pickup : p.nodeBorder;
-        ctx.lineWidth = isHover ? 2.5 : 1.8;
-        ctx.stroke();
-      }
-
-      if (isPickup || isDropoff || isHover || this.width > 540) {
-        const label = isPickup ? `Pickup · ${lm.name}` : isDropoff ? `Drop · ${lm.name}` : lm.name;
-        ctx.font = `${isPickup || isDropoff ? '600' : '500'} 12px Inter, system-ui, sans-serif`;
-        const boxW = ctx.measureText(label).width + 14;
-        const boxH = 22;
-        const bx = Math.max(8, Math.min(this.width - boxW - 8, s.x - boxW / 2));
-        const by = Math.max(8, s.y - 30);
-
-        ctx.fillStyle = isPickup ? p.pickup : isDropoff ? p.dropoff : p.labelBg;
-        ctx.beginPath();
-        ctx.roundRect(bx, by, boxW, boxH, 6);
-        ctx.fill();
-
-        ctx.fillStyle = isPickup ? '#ffffff' : isDropoff ? p.dropoffText : p.labelText;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label, bx + boxW / 2, by + boxH / 2 + 0.5);
-      }
-    }
-
-    // Active assigned driver
-    if (this.activeCar) {
-      const s = this.mapToScreen(this.activeCar.x, this.activeCar.y);
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, 16 + Math.sin(this.pulse * 1.5) * 4, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(16, 185, 129, 0.25)';
-      ctx.fill();
-      this.drawVehicle(ctx, s.x, s.y, this.activeCar.angle, p.activeCar, true, p.activeCarAccent);
+    const sig = `${this.pickupPoint?.lat},${this.pickupPoint?.lng}-${this.dropoffPoint?.lat},${this.dropoffPoint?.lng}-${this.routePoints.length}`;
+    if (shouldFit && sig !== this.lastRouteSignature) {
+      this.lastRouteSignature = sig;
+      this.fitRoute();
     }
   }
 
-  private drawVehicle(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    angle: number,
-    color: string,
-    primary: boolean,
-    accent: string
-  ): void {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    const w = primary ? 22 : 13;
-    const h = primary ? 12 : 7;
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(-w / 2, -h / 2, w, h, 4);
-    ctx.fill();
-    if (primary) {
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillStyle = accent;
-      ctx.beginPath();
-      ctx.roundRect(w * 0.08, -h * 0.34, w * 0.24, h * 0.68, 2);
-      ctx.fill();
+  private renderActiveCar(): void {
+    if (!this.map) return;
+    if (!this.activeCar) {
+      this.activeCarMarker?.remove();
+      this.activeCarMarker = null;
+      return;
     }
-    ctx.restore();
+
+    const html = `<div class="rf-active-car" style="transform: rotate(${this.activeCar.headingDeg}deg)"></div>`;
+    const icon = L.divIcon({
+      className: 'rf-active-car-wrap',
+      html,
+      iconSize: [26, 26],
+      iconAnchor: [13, 13],
+    });
+
+    if (!this.activeCarMarker) {
+      this.activeCarMarker = L.marker([this.activeCar.lat, this.activeCar.lng], {
+        icon,
+        zIndexOffset: 900,
+      }).addTo(this.map);
+    } else {
+      this.activeCarMarker.setLatLng([this.activeCar.lat, this.activeCar.lng]);
+      this.activeCarMarker.setIcon(icon);
+    }
+  }
+
+  private collectFocusLatLngs(): L.LatLngTuple[] {
+    const out: L.LatLngTuple[] = [];
+    for (const p of this.routePoints) out.push([p.lat, p.lng]);
+    if (this.pickupPoint) out.push([this.pickupPoint.lat, this.pickupPoint.lng]);
+    if (this.dropoffPoint) out.push([this.dropoffPoint.lat, this.dropoffPoint.lng]);
+    return out;
   }
 }

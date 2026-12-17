@@ -15,6 +15,7 @@ import {
   LoginRequest,
   MyPaymentsResponse,
   PaymentTransaction,
+  PlaceSearchResult,
   PlatformSetting,
   RegisterRequest,
   Ride,
@@ -45,6 +46,12 @@ export class RideFlowApiService {
   // Map & Routing
   getCityData(): Observable<CityDataResponse> {
     return this.http.get<CityDataResponse>(`${this.baseUrl}/map/city-data`);
+  }
+
+  searchPlaces(query: string): Observable<PlaceSearchResult[]> {
+    return this.http.get<PlaceSearchResult[]>(
+      `${this.baseUrl}/map/search?q=${encodeURIComponent(query)}`
+    );
   }
 
   estimateFares(request: FareEstimateRequest): Observable<FareEstimateResponse> {
