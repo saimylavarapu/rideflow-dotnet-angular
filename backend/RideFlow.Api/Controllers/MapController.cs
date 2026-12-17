@@ -16,11 +16,24 @@ public sealed class MapController(IRoutingService routingService) : ControllerBa
     [HttpGet("route")]
     [ProducesResponseType(typeof(RouteResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public ActionResult<RouteResult> GetRoute([FromQuery] string from, [FromQuery] string to)
+    public async Task<ActionResult<RouteResult>> GetRoute(
+        [FromQuery] string from,
+        [FromQuery] string to,
+        CancellationToken ct)
     {
-        var route = routingService.FindShortestRoute(from, to);
+        var route = await routingService.FindShortestRouteAsync(from, to, ct: ct);
         return route is null
             ? BadRequest(new { error = "Invalid pickup or drop-off location ID." })
             : Ok(route);
+    }
+
+    [HttpGet("search")]
+    [ProducesResponseType(typeof(IReadOnlyList<PlaceSearchResult>), StatusCodes.Status200OK)]
+    public async Task<ActionResult<IReadOnlyList<PlaceSearchResult>>> SearchPlaces(
+        [FromQuery] string q,
+        CancellationToken ct)
+    {
+        var places = await routingService.SearchPlacesAsync(q, ct);
+        return Ok(places);
     }
 }

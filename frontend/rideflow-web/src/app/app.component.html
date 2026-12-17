@@ -72,16 +72,20 @@
   @if (!isAdminRoute()) {
     <app-city-map
       [landmarks]="state.cityData()?.landmarks ?? []"
-      [roads]="state.cityData()?.roads ?? []"
-      [features]="state.cityData()?.features ?? []"
-      [pickupId]="state.pickupId()"
-      [dropoffId]="state.dropoffId()"
+      [center]="state.cityData()?.center ?? { lat: 12.9716, lng: 77.5946 }"
+      [pickupPoint]="state.resolvedPickupPoint"
+      [pickupLabel]="state.resolvedPickupLabel"
+      [dropoffPoint]="state.resolvedDropoffPoint"
+      [dropoffLabel]="state.resolvedDropoffLabel"
       [routePoints]="state.displayedRoutePoints"
       [approachPoints]="state.displayedApproachPoints"
       [activeCar]="state.activeCar()"
       [pickTarget]="state.pickTarget()"
+      [routeSource]="state.displayedRouteSource"
       [theme]="state.theme()"
       (landmarkClicked)="state.onMapLandmarkClicked($event)"
+      (mapPointPicked)="state.onMapPointPicked($event)"
+      (searchPlaceSelected)="state.onSearchPlaceSelected($event)"
       (cancelPick)="state.pickTarget.set(null)"
     />
   }

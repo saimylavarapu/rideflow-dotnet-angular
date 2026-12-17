@@ -2,8 +2,8 @@
 
 A complete **Rider + Driver + Admin** ride-hailing platform built with:
 
-- **Backend:** ASP.NET Core 8 Web API, **Entity Framework Core 8 + SQLite**, **JWT Bearer Authentication & 3-Role RBAC (`Rider` / `Driver` / `Admin`)**, **ASP.NET Core SignalR (`RideHub`)**, live **Platform Commission % & Payout Ledger**, **Rider Helpline & Support Tickets**, and **Swagger/OpenAPI** with Bearer Auth.
-- **Frontend:** **Angular 19** Standalone Components, Signals, **Angular Router + Functional Route Guards (`authGuard`, `driverRoleGuard`, `adminRoleGuard`)**, **JWT `HttpInterceptorFn`**, and **`@microsoft/signalr`** real-time updates.
+- **Backend:** ASP.NET Core 8 Web API, **Entity Framework Core 8 + SQLite**, **JWT Bearer Authentication & 3-Role RBAC (`Rider` / `Driver` / `Admin`)**, **ASP.NET Core SignalR (`RideHub`)**, **Free OSRM Real Road Routing & OpenStreetMap Nominatim Search Proxy** (with offline fallback), live **Platform Commission % & Payout Ledger**, **Rider Helpline & Support Tickets**, and **Swagger/OpenAPI** with Bearer Auth.
+- **Frontend:** **Angular 19** Standalone Components, **Interactive OpenStreetMap (Leaflet)** with live place search, click-anywhere pinning & browser GPS locate, Signals, **Angular Router + Functional Route Guards (`authGuard`, `driverRoleGuard`, `adminRoleGuard`)**, **JWT `HttpInterceptorFn`**, and **`@microsoft/signalr`** real-time updates.
 
 ## Seeded Demo Accounts (SQLite)
 

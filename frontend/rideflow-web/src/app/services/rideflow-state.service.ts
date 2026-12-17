@@ -10,6 +10,7 @@ import {
   FareEstimateResponse,
   MapPoint,
   PickTarget,
+  PlaceSearchResult,
   Ride,
   RouteResult,
 } from '../models/rideflow.models';
@@ -28,6 +29,8 @@ export class RideFlowStateService implements OnDestroy {
   readonly surge = signal<number>(1.0);
   readonly pickupId = signal<string>('indiranagar');
   readonly dropoffId = signal<string>('koramangala');
+  readonly customPickup = signal<PlaceSearchResult | null>(null);
+  readonly customDropoff = signal<PlaceSearchResult | null>(null);
   readonly selectedTierId = signal<string>('go');
   readonly paymentMethod = signal<string>('UPI');
   readonly promoCode = signal<string>('');
@@ -157,6 +160,48 @@ export class RideFlowStateService implements OnDestroy {
     return [];
   }
 
+  get displayedRouteSource(): string | null {
+    return this.activeRoute()?.source ?? this.estimate()?.route.source ?? null;
+  }
+
+  get resolvedPickupPoint(): MapPoint | null {
+    const ride = this.activeRide();
+    if (ride?.pickupLat != null && ride?.pickupLng != null) {
+      return { lat: ride.pickupLat, lng: ride.pickupLng };
+    }
+    const custom = this.customPickup();
+    if (custom && custom.id === this.pickupId()) return { lat: custom.lat, lng: custom.lng };
+    const hub = this.cityData()?.landmarks.find((l) => l.id === this.pickupId());
+    return hub ? { lat: hub.lat, lng: hub.lng } : null;
+  }
+
+  get resolvedPickupLabel(): string {
+    const ride = this.activeRide();
+    if (ride) return ride.pickupName;
+    const custom = this.customPickup();
+    if (custom && custom.id === this.pickupId()) return custom.name;
+    return this.cityData()?.landmarks.find((l) => l.id === this.pickupId())?.name ?? 'Pickup';
+  }
+
+  get resolvedDropoffPoint(): MapPoint | null {
+    const ride = this.activeRide();
+    if (ride?.dropoffLat != null && ride?.dropoffLng != null) {
+      return { lat: ride.dropoffLat, lng: ride.dropoffLng };
+    }
+    const custom = this.customDropoff();
+    if (custom && custom.id === this.dropoffId()) return { lat: custom.lat, lng: custom.lng };
+    const hub = this.cityData()?.landmarks.find((l) => l.id === this.dropoffId());
+    return hub ? { lat: hub.lat, lng: hub.lng } : null;
+  }
+
+  get resolvedDropoffLabel(): string {
+    const ride = this.activeRide();
+    if (ride) return ride.dropoffName;
+    const custom = this.customDropoff();
+    if (custom && custom.id === this.dropoffId()) return custom.name;
+    return this.cityData()?.landmarks.find((l) => l.id === this.dropoffId())?.name ?? 'Drop-off';
+  }
+
   toggleTheme(): void {
     const next = this.theme() === 'dark' ? 'light' : 'dark';
     this.theme.set(next);
@@ -171,23 +216,30 @@ export class RideFlowStateService implements OnDestroy {
   }
 
   setPickup(id: string): void {
+    if (this.customPickup()?.id !== id) this.customPickup.set(null);
     this.pickupId.set(id);
     this.refreshEstimate();
   }
 
   setDropoff(id: string): void {
+    if (this.customDropoff()?.id !== id) this.customDropoff.set(null);
     this.dropoffId.set(id);
     this.refreshEstimate();
   }
 
   swapRoute(): void {
-    const prevPickup = this.pickupId();
+    const prevPickupId = this.pickupId();
+    const prevCustomPickup = this.customPickup();
     this.pickupId.set(this.dropoffId());
-    this.dropoffId.set(prevPickup);
+    this.customPickup.set(this.customDropoff());
+    this.dropoffId.set(prevPickupId);
+    this.customDropoff.set(prevCustomPickup);
     this.refreshEstimate();
   }
 
   applyPreset(preset: { pickupId: string; dropoffId: string }): void {
+    this.customPickup.set(null);
+    this.customDropoff.set(null);
     this.pickupId.set(preset.pickupId);
     this.dropoffId.set(preset.dropoffId);
     this.refreshEstimate();
@@ -202,19 +254,56 @@ export class RideFlowStateService implements OnDestroy {
     if (this.activeRide()) return;
     const target = this.pickTarget();
     if (target === 'pickup') {
+      this.customPickup.set(null);
       this.pickupId.set(landmarkId);
       this.pickTarget.set(null);
     } else if (target === 'dropoff') {
+      this.customDropoff.set(null);
       this.dropoffId.set(landmarkId);
       this.pickTarget.set(null);
     } else if (landmarkId !== this.pickupId()) {
+      this.customDropoff.set(null);
       this.dropoffId.set(landmarkId);
     }
     this.refreshEstimate();
   }
 
+  onMapPointPicked(ev: { lat: number; lng: number; label: string; target: PickTarget }): void {
+    if (this.activeRide()) return;
+    const place: PlaceSearchResult = {
+      id: `pin:${ev.lat.toFixed(5)},${ev.lng.toFixed(5)}`,
+      name: ev.label,
+      area: 'OpenStreetMap Pin',
+      lat: ev.lat,
+      lng: ev.lng,
+      isCustom: true,
+    };
+    const side: 'pickup' | 'dropoff' = ev.target ?? 'dropoff';
+    this.applyPlaceSelection(place, side);
+    this.pickTarget.set(null);
+  }
+
+  onSearchPlaceSelected(ev: { place: PlaceSearchResult; target: 'pickup' | 'dropoff' }): void {
+    if (this.activeRide()) return;
+    this.applyPlaceSelection(ev.place, ev.target);
+    this.showToast(`${ev.target === 'pickup' ? 'Pickup' : 'Drop-off'} set to ${ev.place.name}`);
+  }
+
+  private applyPlaceSelection(place: PlaceSearchResult, target: 'pickup' | 'dropoff'): void {
+    if (target === 'pickup') {
+      this.customPickup.set(place.isCustom ? place : null);
+      this.pickupId.set(place.id);
+    } else {
+      this.customDropoff.set(place.isCustom ? place : null);
+      this.dropoffId.set(place.id);
+    }
+    this.refreshEstimate();
+  }
+
   refreshEstimate(): void {
-    if (this.pickupId() === this.dropoffId()) {
+    const cp = this.customPickup();
+    const cd = this.customDropoff();
+    if (!cp && !cd && this.pickupId() === this.dropoffId()) {
       this.routeError.set('Choose two different locations for pickup and drop-off.');
       this.estimate.set(null);
       return;
@@ -226,6 +315,12 @@ export class RideFlowStateService implements OnDestroy {
         dropoffId: this.dropoffId(),
         surge: this.surge(),
         promoCode: this.promoCode() || null,
+        pickupLat: cp?.lat ?? null,
+        pickupLng: cp?.lng ?? null,
+        pickupName: cp?.name ?? null,
+        dropoffLat: cd?.lat ?? null,
+        dropoffLng: cd?.lng ?? null,
+        dropoffName: cd?.name ?? null,
       })
       .subscribe({
         next: (res) => {
@@ -256,7 +351,10 @@ export class RideFlowStateService implements OnDestroy {
     const pickupId = custom?.pickupId ?? this.pickupId();
     const dropoffId = custom?.dropoffId ?? this.dropoffId();
     const tierId = custom?.tierId ?? this.selectedTierId();
-    if (pickupId === dropoffId) {
+    const cp = custom ? null : this.customPickup();
+    const cd = custom ? null : this.customDropoff();
+
+    if (!cp && !cd && pickupId === dropoffId) {
       this.showToast('Pickup and drop-off must be different');
       return;
     }
@@ -271,6 +369,12 @@ export class RideFlowStateService implements OnDestroy {
         surge: this.surge(),
         promoCode: driverInitiated ? null : this.promoCode() || null,
         driverControlled: driverInitiated,
+        pickupLat: cp?.lat ?? null,
+        pickupLng: cp?.lng ?? null,
+        pickupName: cp?.name ?? null,
+        dropoffLat: cd?.lat ?? null,
+        dropoffLng: cd?.lng ?? null,
+        dropoffName: cd?.name ?? null,
       })
       .subscribe({
         next: (res) => {
@@ -372,6 +476,9 @@ export class RideFlowStateService implements OnDestroy {
         this.driverProfile.set(updated);
         this.showToast(updated.online ? 'You are now Online' : 'You are now Offline');
       },
+      error: (err: HttpErrorResponse) => {
+        this.showToast(err.error?.error ?? 'Unable to update driver online status.');
+      },
     });
   }
 
@@ -401,6 +508,16 @@ export class RideFlowStateService implements OnDestroy {
   }
 
   rebookRide(ride: Ride): void {
+    this.customPickup.set(
+      ride.pickupLat != null && ride.pickupLng != null && !this.cityData()?.landmarks.some((l) => l.id === ride.pickupId)
+        ? { id: ride.pickupId, name: ride.pickupName, area: 'Previous Pin', lat: ride.pickupLat, lng: ride.pickupLng, isCustom: true }
+        : null
+    );
+    this.customDropoff.set(
+      ride.dropoffLat != null && ride.dropoffLng != null && !this.cityData()?.landmarks.some((l) => l.id === ride.dropoffId)
+        ? { id: ride.dropoffId, name: ride.dropoffName, area: 'Previous Pin', lat: ride.dropoffLat, lng: ride.dropoffLng, isCustom: true }
+        : null
+    );
     this.pickupId.set(ride.pickupId);
     this.dropoffId.set(ride.dropoffId);
     this.selectedTierId.set(ride.tierId || 'go');
@@ -479,7 +596,7 @@ export class RideFlowStateService implements OnDestroy {
           return;
         }
         progress = Math.min(1, progress + 0.028);
-        this.activeCar.set(this.interpolatePolyline(pts, progress));
+        this.activeCar.set(this.interpolateLatLng(pts, progress));
         if (progress >= 1) {
           this.clearPhaseTimer();
           if (!this.activeRide()?.driverControlled) {
@@ -492,9 +609,9 @@ export class RideFlowStateService implements OnDestroy {
 
     if (ride.status === 'arrived') {
       this.tripProgressPercent.set(52);
-      const pickup = this.cityData()?.landmarks.find((l) => l.id === ride.pickupId);
-      if (pickup) {
-        this.activeCar.set({ x: pickup.x, y: pickup.y, angle: 0 });
+      const pt = this.resolvedPickupPoint;
+      if (pt) {
+        this.activeCar.set({ lat: pt.lat, lng: pt.lng, headingDeg: 0 });
       }
       return;
     }
@@ -509,7 +626,7 @@ export class RideFlowStateService implements OnDestroy {
           return;
         }
         progress = Math.min(1, progress + 0.022);
-        this.activeCar.set(this.interpolatePolyline(pts, progress));
+        this.activeCar.set(this.interpolateLatLng(pts, progress));
         this.tripProgressPercent.set(Math.round(56 + progress * 44));
         if (progress >= 1) {
           this.clearPhaseTimer();
@@ -519,19 +636,19 @@ export class RideFlowStateService implements OnDestroy {
     }
   }
 
-  private interpolatePolyline(points: MapPoint[], progress: number): ActiveCarPosition {
-    if (!points.length) return { x: 455, y: 285, angle: 0 };
-    if (points.length === 1) return { x: points[0].x, y: points[0].y, angle: 0 };
+  private interpolateLatLng(points: MapPoint[], progress: number): ActiveCarPosition {
+    if (!points.length) return { lat: 12.9716, lng: 77.5946, headingDeg: 0 };
+    if (points.length === 1) return { lat: points[0].lat, lng: points[0].lng, headingDeg: 0 };
 
     const clamped = Math.max(0, Math.min(1, progress));
     const lengths: number[] = [];
     let total = 0;
     for (let i = 0; i < points.length - 1; i++) {
-      const len = Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+      const len = Math.hypot(points[i + 1].lat - points[i].lat, points[i + 1].lng - points[i].lng);
       lengths.push(len);
       total += len;
     }
-    if (total === 0) return { x: points[0].x, y: points[0].y, angle: 0 };
+    if (total === 0) return { lat: points[0].lat, lng: points[0].lng, headingDeg: 0 };
 
     let target = clamped * total;
     for (let i = 0; i < lengths.length; i++) {
@@ -539,15 +656,18 @@ export class RideFlowStateService implements OnDestroy {
         const localT = lengths[i] === 0 ? 0 : target / lengths[i];
         const p0 = points[i];
         const p1 = points[i + 1];
+        const dLat = p1.lat - p0.lat;
+        const dLng = p1.lng - p0.lng;
+        const headingDeg = (Math.atan2(dLng, dLat) * 180) / Math.PI;
         return {
-          x: p0.x + (p1.x - p0.x) * localT,
-          y: p0.y + (p1.y - p0.y) * localT,
-          angle: Math.atan2(p1.y - p0.y, p1.x - p0.x),
+          lat: p0.lat + dLat * localT,
+          lng: p0.lng + dLng * localT,
+          headingDeg,
         };
       }
       target -= lengths[i];
     }
     const last = points[points.length - 1];
-    return { x: last.x, y: last.y, angle: 0 };
+    return { lat: last.lat, lng: last.lng, headingDeg: 0 };
   }
 }

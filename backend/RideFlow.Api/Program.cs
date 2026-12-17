@@ -12,6 +12,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSignalR();
+builder.Services.AddHttpClient();
 
 // Swagger with JWT Bearer Authorize support
 builder.Services.AddSwaggerGen(options =>

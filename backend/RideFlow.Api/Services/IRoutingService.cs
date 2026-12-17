@@ -8,8 +8,22 @@ public interface IRoutingService
     CityDataResponse GetCityData();
     Landmark? GetLandmark(string id);
     VehicleTier GetTier(string id);
-    RouteResult? FindShortestRoute(string startId, string endId);
-    RouteResult? BuildApproachRoute(string pickupId, string dropoffId);
-    FareEstimateResponse? CalculateEstimates(FareEstimateRequest request);
+    Task<RouteResult?> FindShortestRouteAsync(
+        string startId,
+        string endId,
+        MapPoint? customStart = null,
+        MapPoint? customEnd = null,
+        CancellationToken ct = default);
+    Task<RouteResult?> BuildApproachRouteAsync(
+        string pickupId,
+        string dropoffId,
+        MapPoint? customPickup = null,
+        CancellationToken ct = default);
+    Task<FareEstimateResponse?> CalculateEstimatesAsync(
+        FareEstimateRequest request,
+        CancellationToken ct = default);
+    Task<IReadOnlyList<PlaceSearchResult>> SearchPlacesAsync(
+        string query,
+        CancellationToken ct = default);
     DriverSummary PickDriverForTier(string tierId);
 }

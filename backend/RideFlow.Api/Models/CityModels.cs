@@ -4,8 +4,8 @@ public sealed record Landmark(
     string Id,
     string Name,
     string Area,
-    double X,
-    double Y,
+    double Lat,
+    double Lng,
     string Tag
 );
 
@@ -15,21 +15,23 @@ public sealed record RoadEdge(
     double DistanceKm
 );
 
-public sealed record GeoFeature(
-    string Type,
-    string Name,
-    double X,
-    double Y,
-    double Rx,
-    double Ry
-);
-
-public sealed record MapPoint(double X, double Y);
+public sealed record MapPoint(double Lat, double Lng);
 
 public sealed record RouteResult(
     IReadOnlyList<string> PathIds,
     IReadOnlyList<MapPoint> Points,
-    double DistanceKm
+    double DistanceKm,
+    int? EstimatedDurationMin = null,
+    string Source = "osrm"
+);
+
+public sealed record PlaceSearchResult(
+    string Id,
+    string Name,
+    string Area,
+    double Lat,
+    double Lng,
+    bool IsCustom
 );
 
 public sealed record VehicleTier(

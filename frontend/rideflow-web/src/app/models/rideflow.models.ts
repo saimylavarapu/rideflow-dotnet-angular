@@ -33,8 +33,8 @@ export interface Landmark {
   id: string;
   name: string;
   area: string;
-  x: number;
-  y: number;
+  lat: number;
+  lng: number;
   tag: string;
 }
 
@@ -44,24 +44,26 @@ export interface RoadEdge {
   distanceKm: number;
 }
 
-export interface GeoFeature {
-  type: string;
-  name: string;
-  x: number;
-  y: number;
-  rx: number;
-  ry: number;
-}
-
 export interface MapPoint {
-  x: number;
-  y: number;
+  lat: number;
+  lng: number;
 }
 
 export interface RouteResult {
   pathIds: string[];
   points: MapPoint[];
   distanceKm: number;
+  estimatedDurationMin?: number | null;
+  source?: string;
+}
+
+export interface PlaceSearchResult {
+  id: string;
+  name: string;
+  area: string;
+  lat: number;
+  lng: number;
+  isCustom: boolean;
 }
 
 export interface VehicleTier {
@@ -82,8 +84,8 @@ export interface VehicleTier {
 export interface CityDataResponse {
   landmarks: Landmark[];
   roads: RoadEdge[];
-  features: GeoFeature[];
   tiers: VehicleTier[];
+  center: MapPoint;
 }
 
 export interface FareEstimateRequest {
@@ -91,6 +93,12 @@ export interface FareEstimateRequest {
   dropoffId: string;
   surge: number;
   promoCode?: string | null;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
+  pickupName?: string | null;
+  dropoffLat?: number | null;
+  dropoffLng?: number | null;
+  dropoffName?: string | null;
 }
 
 export interface TierEstimate {
@@ -139,8 +147,12 @@ export interface Ride {
   otp: string;
   pickupId: string;
   pickupName: string;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
   dropoffId: string;
   dropoffName: string;
+  dropoffLat?: number | null;
+  dropoffLng?: number | null;
   tierId: string;
   tierName: string;
   distanceKm: number;
@@ -168,6 +180,12 @@ export interface CreateRideRequest {
   surge: number;
   promoCode?: string | null;
   driverControlled?: boolean;
+  pickupLat?: number | null;
+  pickupLng?: number | null;
+  pickupName?: string | null;
+  dropoffLat?: number | null;
+  dropoffLng?: number | null;
+  dropoffName?: string | null;
 }
 
 export interface CreateRideResponse {
@@ -292,7 +310,7 @@ export interface AdminOverviewResponse {
 }
 
 export interface ActiveCarPosition {
-  x: number;
-  y: number;
-  angle: number;
+  lat: number;
+  lng: number;
+  headingDeg: number;
 }
