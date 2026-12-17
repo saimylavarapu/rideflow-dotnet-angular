@@ -132,11 +132,15 @@ var app = builder.Build();
 var seedDemo = builder.Configuration.GetValue("SeedDemoData", true);
 await DbInitializer.InitializeAsync(app.Services, seedDemo);
 
-// Standard HTTP security headers
+// Standard HTTP security headers (X-Frame-Options enforced outside Development unless Security:AllowFraming=true)
+var allowFraming = builder.Configuration.GetValue("Security:AllowFraming", app.Environment.IsDevelopment());
 app.Use(async (context, next) =>
 {
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    context.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+    if (!allowFraming)
+    {
+        context.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+    }
     context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
     await next();
 });
