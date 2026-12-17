@@ -1,0 +1,22 @@
+# .NET build artifacts & local SQLite databases
+backend/*/bin/
+backend/*/obj/
+backend/*/wwwroot/
+backend/*/Data/*.db
+backend/*/Data/*.db-shm
+backend/*/Data/*.db-wal
+backend/*/Data/*.json
+
+# Angular / Node artifacts
+frontend/*/node_modules/
+frontend/*/dist/
+frontend/*/.angular/
+
+# IDE & OS files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.DS_Store
+.env*

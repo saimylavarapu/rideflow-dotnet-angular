@@ -1,0 +1,285 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using RideFlow.Api.Models;
+
+namespace RideFlow.Api.Data;
+
+public sealed class RideFlowDbContext(DbContextOptions<RideFlowDbContext> options) : DbContext(options)
+{
+    public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<DriverProfile> DriverProfiles => Set<DriverProfile>();
+    public DbSet<Ride> Rides => Set<Ride>();
+    public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
+    public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
+    public DbSet<DriverPayout> DriverPayouts => Set<DriverPayout>();
+    public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AppUser>(entity =>
+        {
+            entity.HasIndex(u => u.Email).IsUnique();
+        });
+
+        modelBuilder.Entity<DriverProfile>(entity =>
+        {
+            entity.HasIndex(d => d.UserId).IsUnique();
+            entity.Property(d => d.EarningsToday).HasPrecision(10, 2);
+            entity.Property(d => d.WalletBalance).HasPrecision(10, 2);
+            entity.Property(d => d.TotalSettledPayouts).HasPrecision(10, 2);
+        });
+
+        modelBuilder.Entity<Ride>(entity =>
+        {
+            entity.HasIndex(r => r.CreatedAt);
+            entity.Property(r => r.RawFare).HasPrecision(10, 2);
+            entity.Property(r => r.Discount).HasPrecision(10, 2);
+            entity.Property(r => r.Fare).HasPrecision(10, 2);
+            entity.Property(r => r.Tip).HasPrecision(10, 2);
+        });
+
+        modelBuilder.Entity<PlatformSetting>(entity =>
+        {
+            entity.Property(p => p.CommissionPercent).HasPrecision(5, 2);
+        });
+
+        modelBuilder.Entity<PaymentTransaction>(entity =>
+        {
+            entity.HasIndex(t => t.RideId);
+            entity.HasIndex(t => t.CreatedAt);
+            entity.Property(t => t.GrossAmount).HasPrecision(10, 2);
+            entity.Property(t => t.CommissionPercent).HasPrecision(5, 2);
+            entity.Property(t => t.PlatformCommission).HasPrecision(10, 2);
+            entity.Property(t => t.DriverShare).HasPrecision(10, 2);
+            entity.Property(t => t.TipAmount).HasPrecision(10, 2);
+            entity.Property(t => t.DriverWalletDelta).HasPrecision(10, 2);
+        });
+
+        modelBuilder.Entity<DriverPayout>(entity =>
+        {
+            entity.HasIndex(p => p.CreatedAt);
+            entity.Property(p => p.Amount).HasPrecision(10, 2);
+        });
+
+        modelBuilder.Entity<SupportTicket>(entity =>
+        {
+            entity.HasIndex(s => s.CreatedAt);
+        });
+    }
+}
+
+public static class DbInitializer
+{
+    public static async Task InitializeAsync(IServiceProvider services)
+    {
+        using var scope = services.CreateScope();
+        var env = scope.ServiceProvider.GetRequiredService<IHostEnvironment>();
+        Directory.CreateDirectory(Path.Combine(env.ContentRootPath, "Data"));
+
+        var db = scope.ServiceProvider.GetRequiredService<RideFlowDbContext>();
+        await db.Database.EnsureCreatedAsync();
+
+        if (!await db.PlatformSettings.AnyAsync())
+        {
+            db.PlatformSettings.Add(new PlatformSetting
+            {
+                Id = 1,
+                CommissionPercent = 18.0m,
+                HelplinePhone = "1800-120-RIDE (24×7)",
+                SupportEmail = "support@rideflow.in",
+                EmergencyNumber = "112 · RideFlow 24×7 Safety Desk",
+                UpdatedBy = "System",
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.Users.AnyAsync())
+        {
+            var hasher = new PasswordHasher<AppUser>();
+
+            var demoRider = new AppUser
+            {
+                Id = "user-rider-demo",
+                FullName = "Priya Sharma",
+                Email = "rider@rideflow.in",
+                Role = "Rider",
+                CreatedAt = DateTimeOffset.UtcNow.AddDays(-14),
+            };
+            demoRider.PasswordHash = hasher.HashPassword(demoRider, "Rider@123");
+
+            var demoDriver = new AppUser
+            {
+                Id = "user-driver-demo",
+                FullName = "Arjun Nair",
+                Email = "driver@rideflow.in",
+                Role = "Driver",
+                CreatedAt = DateTimeOffset.UtcNow.AddDays(-30),
+            };
+            demoDriver.PasswordHash = hasher.HashPassword(demoDriver, "Driver@123");
+
+            var demoAdmin = new AppUser
+            {
+                Id = "user-admin-demo",
+                FullName = "Vikram Menon",
+                Email = "admin@rideflow.in",
+                Role = "Admin",
+                CreatedAt = DateTimeOffset.UtcNow.AddDays(-60),
+            };
+            demoAdmin.PasswordHash = hasher.HashPassword(demoAdmin, "Admin@123");
+
+            db.Users.AddRange(demoRider, demoDriver, demoAdmin);
+
+            db.DriverProfiles.Add(new DriverProfile
+            {
+                UserId = demoDriver.Id,
+                Name = demoDriver.FullName,
+                Vehicle = "Maruti Suzuki Dzire",
+                Plate = "KA-03-MN-4821",
+                UpiId = "arjun.nair@okhdfcbank",
+                Rating = 4.92,
+                Online = true,
+                AccountStatus = "Approved",
+                EarningsToday = 1240,
+                WalletBalance = 1240,
+                TotalSettledPayouts = 4850,
+                TripsToday = 7,
+            });
+
+            var ride1Time = DateTimeOffset.UtcNow.AddHours(-5);
+            var ride2Time = DateTimeOffset.UtcNow.AddHours(-22);
+
+            db.Rides.AddRange(
+                new Ride
+                {
+                    Id = "RF-8410",
+                    RiderUserId = demoRider.Id,
+                    DriverUserId = demoDriver.Id,
+                    Otp = "4291",
+                    PickupId = "indiranagar",
+                    PickupName = "Indiranagar 100ft Rd",
+                    DropoffId = "mg_road",
+                    DropoffName = "MG Road Metro",
+                    TierId = "go",
+                    TierName = "RideGo",
+                    DistanceKm = 4.2,
+                    DurationMin = 12,
+                    RawFare = 135,
+                    Discount = 0,
+                    Fare = 135,
+                    Tip = 20,
+                    PaymentMethod = "UPI",
+                    Status = "completed",
+                    Rating = 5,
+                    DriverName = "Arjun Nair",
+                    DriverRating = 4.92,
+                    DriverVehicle = "Maruti Suzuki Dzire",
+                    DriverPlate = "KA-03-MN-4821",
+                    DriverControlled = true,
+                    CreatedAt = ride1Time,
+                },
+                new Ride
+                {
+                    Id = "RF-8392",
+                    RiderUserId = demoRider.Id,
+                    DriverUserId = demoDriver.Id,
+                    Otp = "7730",
+                    PickupId = "koramangala",
+                    PickupName = "Koramangala 4th Block",
+                    DropoffId = "hsr",
+                    DropoffName = "HSR Layout Sector 2",
+                    TierId = "auto",
+                    TierName = "Auto",
+                    DistanceKm = 3.4,
+                    DurationMin = 10,
+                    RawFare = 86,
+                    Discount = 0,
+                    Fare = 86,
+                    Tip = 0,
+                    PaymentMethod = "Card",
+                    Status = "completed",
+                    Rating = 4,
+                    DriverName = "Arjun Nair",
+                    DriverRating = 4.92,
+                    DriverVehicle = "Maruti Suzuki Dzire",
+                    DriverPlate = "KA-03-MN-4821",
+                    DriverControlled = true,
+                    CreatedAt = ride2Time,
+                }
+            );
+
+            db.PaymentTransactions.AddRange(
+                new PaymentTransaction
+                {
+                    Id = "TXN-841001",
+                    RideId = "RF-8410",
+                    RiderUserId = demoRider.Id,
+                    RiderName = demoRider.FullName,
+                    DriverUserId = demoDriver.Id,
+                    DriverName = demoDriver.FullName,
+                    RouteLabel = "Indiranagar 100ft Rd → MG Road Metro",
+                    PaymentMethod = "UPI",
+                    GatewayRef = "UPI/435192841001",
+                    GrossAmount = 135,
+                    CommissionPercent = 18.0m,
+                    PlatformCommission = 24,
+                    DriverShare = 111,
+                    TipAmount = 20,
+                    DriverWalletDelta = 131,
+                    Status = "Paid",
+                    CreatedAt = ride1Time,
+                },
+                new PaymentTransaction
+                {
+                    Id = "TXN-839202",
+                    RideId = "RF-8392",
+                    RiderUserId = demoRider.Id,
+                    RiderName = demoRider.FullName,
+                    DriverUserId = demoDriver.Id,
+                    DriverName = demoDriver.FullName,
+                    RouteLabel = "Koramangala 4th Block → HSR Layout Sector 2",
+                    PaymentMethod = "Card",
+                    GatewayRef = "CARD/rzp_pay_839202",
+                    GrossAmount = 86,
+                    CommissionPercent = 18.0m,
+                    PlatformCommission = 15,
+                    DriverShare = 71,
+                    TipAmount = 0,
+                    DriverWalletDelta = 71,
+                    Status = "Paid",
+                    CreatedAt = ride2Time,
+                }
+            );
+
+            db.DriverPayouts.Add(new DriverPayout
+            {
+                Id = "PAYOUT-9001",
+                DriverUserId = demoDriver.Id,
+                DriverName = demoDriver.FullName,
+                UpiId = "arjun.nair@okhdfcbank",
+                Amount = 4850,
+                Status = "Settled",
+                SettledBy = demoAdmin.FullName,
+                CreatedAt = DateTimeOffset.UtcNow.AddDays(-1),
+            });
+
+            db.SupportTickets.Add(new SupportTicket
+            {
+                Id = "TKT-1042",
+                RiderUserId = demoRider.Id,
+                RiderName = demoRider.FullName,
+                RiderEmail = demoRider.Email,
+                RideId = "RF-8410",
+                Category = "Lost Item",
+                Priority = "Normal",
+                Subject = "Left folding umbrella in back seat",
+                Description = "I think I left my black umbrella in the cab near MG Road Metro drop-off. Could support help connect me with the driver?",
+                Status = "Open",
+                CreatedAt = DateTimeOffset.UtcNow.AddHours(-2),
+                UpdatedAt = DateTimeOffset.UtcNow.AddHours(-2),
+            });
+
+            await db.SaveChangesAsync();
+        }
+    }
+}

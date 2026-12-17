@@ -1,0 +1,97 @@
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">RF</span>
+    <div>
+      <h1 class="brand-title">RideFlow</h1>
+      <p class="brand-city">Bengaluru Mobility</p>
+    </div>
+  </div>
+
+  <nav class="mode-tabs" aria-label="Application routes">
+    <a id="tab-rider" class="mode-tab" routerLink="/rider" routerLinkActive="active">Rider</a>
+    <a id="tab-driver" class="mode-tab" routerLink="/driver" routerLinkActive="active">
+      Driver
+      @if (state.activeRide()) {
+        <span class="alert-dot" aria-label="Active ride"></span>
+      }
+    </a>
+    <a id="tab-trips" class="mode-tab" routerLink="/trips" routerLinkActive="active">Trips</a>
+    <a id="tab-payments" class="mode-tab" routerLink="/payments" routerLinkActive="active">Payments</a>
+    <a id="tab-help" class="mode-tab" routerLink="/help" routerLinkActive="active">Help</a>
+    <a id="tab-admin" class="mode-tab" routerLink="/admin" routerLinkActive="active">Admin</a>
+  </nav>
+
+  <div class="topbar-actions">
+    <span
+      id="signalr-status"
+      class="live-pill"
+      [class.connected]="realtime.status() === 'connected'"
+      title="SignalR real-time hub status"
+    >
+      <span class="status-dot" [class.normal]="realtime.status() === 'connected'" [class.surge]="realtime.status() !== 'connected'"></span>
+      <span>{{ realtime.status() === 'connected' ? 'Live' : 'Sync' }}</span>
+    </span>
+
+    <button
+      id="btn-surge-toggle"
+      type="button"
+      class="chip-btn"
+      title="Toggle peak traffic demand"
+      (click)="state.toggleSurge()"
+    >
+      <span class="status-dot" [class.normal]="state.surge() === 1" [class.surge]="state.surge() > 1"></span>
+      <span>{{ state.surge() > 1 ? 'Peak 1.35×' : 'Standard' }}</span>
+    </button>
+
+    <button
+      id="btn-theme-toggle"
+      type="button"
+      class="icon-btn"
+      aria-label="Toggle color theme"
+      (click)="state.toggleTheme()"
+    >
+      {{ state.theme() === 'dark' ? 'Light' : 'Dark' }}
+    </button>
+
+    @if (auth.isAuthenticated() && auth.user(); as u) {
+      <span id="auth-user-pill" class="user-pill" [title]="u.email">
+        {{ u.fullName.split(' ')[0] }} · {{ u.role }}
+      </span>
+      <button id="btn-sign-out" type="button" class="icon-btn" (click)="onSignOut()">Sign out</button>
+    } @else {
+      <a id="btn-open-login" class="signin-link" routerLink="/login">Sign in</a>
+    }
+  </div>
+</header>
+
+<main class="workspace" [class.admin-full]="isAdminRoute()">
+  <section class="panel" aria-label="Active workspace view">
+    <router-outlet />
+  </section>
+
+  @if (!isAdminRoute()) {
+    <app-city-map
+      [landmarks]="state.cityData()?.landmarks ?? []"
+      [roads]="state.cityData()?.roads ?? []"
+      [features]="state.cityData()?.features ?? []"
+      [pickupId]="state.pickupId()"
+      [dropoffId]="state.dropoffId()"
+      [routePoints]="state.displayedRoutePoints"
+      [approachPoints]="state.displayedApproachPoints"
+      [activeCar]="state.activeCar()"
+      [pickTarget]="state.pickTarget()"
+      [theme]="state.theme()"
+      (landmarkClicked)="state.onMapLandmarkClicked($event)"
+      (cancelPick)="state.pickTarget.set(null)"
+    />
+  }
+</main>
+
+<app-receipt-modal
+  [ride]="state.pendingReceipt()"
+  (submitReceipt)="state.submitReceipt($event)"
+/>
+
+@if (state.toastMessage()) {
+  <div id="toast" class="toast" role="status" aria-live="polite">{{ state.toastMessage() }}</div>
+}
