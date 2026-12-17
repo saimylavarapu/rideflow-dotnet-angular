@@ -10,7 +10,7 @@ public sealed class DriverProfile
     public string UserId { get; set; } = string.Empty;
     public string Name { get; set; } = "Arjun Nair";
     public string Vehicle { get; set; } = "Maruti Suzuki Dzire";
-    public string Plate { get; set; } = "KA-03-MN-4821";
+    public string Plate { get; set; } = "AP-05-RF-4821";
     public string UpiId { get; set; } = "arjun.nair@okhdfcbank";
     public double Rating { get; set; } = 4.92;
     public bool Online { get; set; } = true;

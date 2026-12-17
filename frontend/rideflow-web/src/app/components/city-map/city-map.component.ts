@@ -37,7 +37,7 @@ import { RideFlowApiService } from '../../services/rideflow-api.service';
           <input
             id="map-search-input"
             type="text"
-            placeholder="Search any street, tech park, or airport in India..."
+            placeholder="Search Tuni, Payakaraopeta, Annavaram, or any place in India..."
             [(ngModel)]="searchQuery"
             (keyup.enter)="runSearch()"
           />
@@ -99,7 +99,7 @@ export class CityMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   @ViewChild('mapContainer', { static: true }) mapContainer!: ElementRef<HTMLDivElement>;
 
   @Input() landmarks: Landmark[] = [];
-  @Input() center: MapPoint = { lat: 12.9716, lng: 77.5946 };
+  @Input() center: MapPoint = { lat: 17.3610, lng: 82.5433 };
   @Input() pickupPoint: MapPoint | null = null;
   @Input() pickupLabel = 'Pickup';
   @Input() dropoffPoint: MapPoint | null = null;
@@ -134,7 +134,7 @@ export class CityMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   ngAfterViewInit(): void {
     this.map = L.map(this.mapContainer.nativeElement, {
       center: [this.center.lat, this.center.lng],
-      zoom: 12,
+      zoom: 13,
       zoomControl: false,
       attributionControl: true,
     });
@@ -246,8 +246,8 @@ export class CityMapComponent implements AfterViewInit, OnChanges, OnDestroy {
         this.map?.setView([lat, lng], 14);
       },
       () => {
-        // Fallback smoothly to Bengaluru center if browser denies geolocation
-        this.map?.setView([this.center.lat, this.center.lng], 12);
+        // Fallback smoothly to Tuni center if browser denies geolocation
+        this.map?.setView([this.center.lat, this.center.lng], 13);
       }
     );
   }

@@ -25,10 +25,10 @@ public sealed class RideOtpAndPrivacyTests
         using var _2 = riderB;
         using var _3 = driver;
 
-        // Rider A books a ride and receives the real 4-digit PIN
+        // Rider A books a ride in Tuni and receives the real 4-digit PIN
         var createResp = await riderA.PostAsJsonAsync("/api/rides", new CreateRideRequest(
-            PickupId: "indiranagar",
-            DropoffId: "mg_road",
+            PickupId: "tuni_railway",
+            DropoffId: "payakaraopeta",
             TierId: "go",
             PaymentMethod: "UPI"));
         Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
@@ -81,8 +81,8 @@ public sealed class RideOtpAndPrivacyTests
 
         // 1. Create Ride #1 to verify wrong-PIN error masking + 5-attempt lockout
         var createResp1 = await rider.PostAsJsonAsync("/api/rides", new CreateRideRequest(
-            PickupId: "koramangala",
-            DropoffId: "hsr",
+            PickupId: "tuni_bus_stand",
+            DropoffId: "talupulamma_lova",
             TierId: "auto",
             PaymentMethod: "UPI"));
         var ride1 = (await createResp1.Content.ReadFromJsonAsync<CreateRideResponse>())!.Ride;
@@ -125,8 +125,8 @@ public sealed class RideOtpAndPrivacyTests
 
         // 2. Create Ride #2 and verify exact PIN starts trip cleanly with masked OTP in driver response
         var createResp2 = await rider.PostAsJsonAsync("/api/rides", new CreateRideRequest(
-            PickupId: "cubbon",
-            DropoffId: "indiranagar",
+            PickupId: "tuni_bypass",
+            DropoffId: "annavaram",
             TierId: "premier",
             PaymentMethod: "Card"));
         var ride2 = (await createResp2.Content.ReadFromJsonAsync<CreateRideResponse>())!.Ride;

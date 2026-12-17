@@ -33,8 +33,8 @@ public sealed class AdminAndPaymentsTests
 
         // 2. UPI ride completed -> Driver wallet credited with 75% share + 100% tip
         var upiCreate = await rider.PostAsJsonAsync("/api/rides", new CreateRideRequest(
-            PickupId: "indiranagar",
-            DropoffId: "mg_road",
+            PickupId: "tuni_railway",
+            DropoffId: "talupulamma_lova",
             TierId: "go",
             PaymentMethod: "UPI",
             PromoCode: "WELCOME20"));
@@ -67,8 +67,8 @@ public sealed class AdminAndPaymentsTests
 
         // 3. Cash ride completed -> Driver kept cash; platform commission is DEBITED from wallet
         var cashCreate = await rider.PostAsJsonAsync("/api/rides", new CreateRideRequest(
-            PickupId: "koramangala",
-            DropoffId: "bellandur",
+            PickupId: "tuni_bus_stand",
+            DropoffId: "annavaram",
             TierId: "premier",
             PaymentMethod: "Cash"));
         var cashRide = (await cashCreate.Content.ReadFromJsonAsync<CreateRideResponse>())!.Ride;

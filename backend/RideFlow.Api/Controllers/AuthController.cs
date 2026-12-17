@@ -52,7 +52,7 @@ public sealed class AuthController(
                 UserId = user.Id,
                 Name = user.FullName,
                 Vehicle = string.IsNullOrWhiteSpace(request.Vehicle) ? "Maruti Suzuki Dzire" : request.Vehicle.Trim(),
-                Plate = string.IsNullOrWhiteSpace(request.Plate) ? "KA-01-RF-2026" : request.Plate.Trim().ToUpperInvariant(),
+                Plate = string.IsNullOrWhiteSpace(request.Plate) ? "AP-05-RF-2026" : request.Plate.Trim().ToUpperInvariant(),
                 Rating = 4.95,
                 Online = true,
                 EarningsToday = 0,
