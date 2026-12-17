@@ -28,7 +28,7 @@ export class RideFlowStateService implements OnDestroy {
   readonly theme = signal<'light' | 'dark'>('light');
   readonly surge = signal<number>(1.0);
   readonly pickupId = signal<string>('tuni_railway');
-  readonly dropoffId = signal<string>('payakaraopeta');
+  readonly dropoffId = signal<string>('raja_ground');
   readonly customPickup = signal<PlaceSearchResult | null>(null);
   readonly customDropoff = signal<PlaceSearchResult | null>(null);
   readonly selectedTierId = signal<string>('go');
@@ -494,10 +494,10 @@ export class RideFlowStateService implements OnDestroy {
   simulateIncomingRequest(): void {
     if (!this.driverProfile()?.online) return;
     const sample: Array<{ pickupId: string; dropoffId: string; tierId: string }> = [
-      { pickupId: 'tuni_railway', dropoffId: 'payakaraopeta', tierId: 'premier' },
-      { pickupId: 'tuni_bus_stand', dropoffId: 'talupulamma_lova', tierId: 'go' },
-      { pickupId: 'tuni_bypass', dropoffId: 'hamsavaram', tierId: 'go' },
-      { pickupId: 's_annavaram', dropoffId: 'annavaram', tierId: 'auto' },
+      { pickupId: 'tuni_railway', dropoffId: 'tuni_bus_stand', tierId: 'premier' },
+      { pickupId: 'tuni_bus_stand', dropoffId: 'raja_ground', tierId: 'go' },
+      { pickupId: 'tuni_hospital', dropoffId: 'pedda_veedhi', tierId: 'go' },
+      { pickupId: 's_annavaram', dropoffId: 'samithi_office', tierId: 'auto' },
     ];
     const picked = sample[Math.floor(Math.random() * sample.length)];
     this.bookRide(true, picked);

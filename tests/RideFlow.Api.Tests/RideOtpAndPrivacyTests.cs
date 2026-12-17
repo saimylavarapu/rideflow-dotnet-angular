@@ -25,10 +25,10 @@ public sealed class RideOtpAndPrivacyTests
         using var _2 = riderB;
         using var _3 = driver;
 
-        // Rider A books a ride in Tuni and receives the real 4-digit PIN
+        // Rider A books a ride inside Tuni and receives the real 4-digit PIN
         var createResp = await riderA.PostAsJsonAsync("/api/rides", new CreateRideRequest(
             PickupId: "tuni_railway",
-            DropoffId: "payakaraopeta",
+            DropoffId: "raja_ground",
             TierId: "go",
             PaymentMethod: "UPI"));
         Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
@@ -79,10 +79,10 @@ public sealed class RideOtpAndPrivacyTests
         using var _1 = rider;
         using var _2 = driver;
 
-        // 1. Create Ride #1 to verify wrong-PIN error masking + 5-attempt lockout
+        // 1. Create Ride #1 inside Tuni to verify wrong-PIN error masking + 5-attempt lockout
         var createResp1 = await rider.PostAsJsonAsync("/api/rides", new CreateRideRequest(
             PickupId: "tuni_bus_stand",
-            DropoffId: "talupulamma_lova",
+            DropoffId: "pedda_veedhi",
             TierId: "auto",
             PaymentMethod: "UPI"));
         var ride1 = (await createResp1.Content.ReadFromJsonAsync<CreateRideResponse>())!.Ride;
@@ -123,10 +123,10 @@ public sealed class RideOtpAndPrivacyTests
         // Cancel locked ride before creating a fresh ride
         await rider.PatchAsJsonAsync($"/api/rides/{ride1.Id}/status", new UpdateRideStatusRequest("cancelled"));
 
-        // 2. Create Ride #2 and verify exact PIN starts trip cleanly with masked OTP in driver response
+        // 2. Create Ride #2 inside Tuni and verify exact PIN starts trip cleanly with masked OTP in driver response
         var createResp2 = await rider.PostAsJsonAsync("/api/rides", new CreateRideRequest(
             PickupId: "tuni_bypass",
-            DropoffId: "annavaram",
+            DropoffId: "samithi_office",
             TierId: "premier",
             PaymentMethod: "Card"));
         var ride2 = (await createResp2.Content.ReadFromJsonAsync<CreateRideResponse>())!.Ride;
@@ -140,5 +140,42 @@ public sealed class RideOtpAndPrivacyTests
         Assert.NotNull(started);
         Assert.Equal("in_trip", started.Ride.Status);
         Assert.Equal("••••", started.Ride.Otp);
+    }
+
+    [Fact]
+    public async Task Geofence_RejectsLocationsOutsideTuni_AndAcceptsInsideTuni()
+    {
+        using var factory = new RideFlowWebFactory();
+        var (rider, _) = await factory.CreateAuthenticatedClientAsync("rider@rideflow.in", "Rider@123");
+        using var _ = rider;
+
+        // Outside Tuni (Visakhapatnam) -> 400 Bad Request with clear Tuni-only message
+        var outsideEst = await rider.PostAsJsonAsync("/api/rides/estimate", new FareEstimateRequest(
+            PickupId: "tuni_railway",
+            DropoffId: "custom_vizag",
+            DropoffLat: 17.6868,
+            DropoffLng: 83.2185,
+            DropoffName: "Visakhapatnam"));
+        Assert.Equal(HttpStatusCode.BadRequest, outsideEst.StatusCode);
+        var outsideBody = await outsideEst.Content.ReadAsStringAsync();
+        Assert.Contains("only inside Tuni", outsideBody, StringComparison.OrdinalIgnoreCase);
+
+        var outsideBook = await rider.PostAsJsonAsync("/api/rides", new CreateRideRequest(
+            PickupId: "custom_blr",
+            DropoffId: "tuni_railway",
+            TierId: "go",
+            PickupLat: 12.9716,
+            PickupLng: 77.5946,
+            PickupName: "Bengaluru"));
+        Assert.Equal(HttpStatusCode.BadRequest, outsideBook.StatusCode);
+
+        // Inside Tuni custom street pin -> 200 OK
+        var insideEst = await rider.PostAsJsonAsync("/api/rides/estimate", new FareEstimateRequest(
+            PickupId: "tuni_railway",
+            DropoffId: "custom_tuni_pin",
+            DropoffLat: 17.3545,
+            DropoffLng: 82.5441,
+            DropoffName: "Red Convent Road, Tuni"));
+        Assert.Equal(HttpStatusCode.OK, insideEst.StatusCode);
     }
 }

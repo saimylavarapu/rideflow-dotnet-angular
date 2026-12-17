@@ -30,9 +30,15 @@ public sealed class RidesController(
         [FromBody] FareEstimateRequest request,
         CancellationToken ct)
     {
+        if (IsOutsideTuni(request.PickupId, request.PickupLat, request.PickupLng) ||
+            IsOutsideTuni(request.DropoffId, request.DropoffLat, request.DropoffLng))
+        {
+            return BadRequest(new { error = $"Service is currently available only inside Tuni town (within {routingService.ServiceRadiusKm:0.#} km of Tuni Center)." });
+        }
+
         var result = await routingService.CalculateEstimatesAsync(request, ct);
         if (result is null)
-            return BadRequest(new { error = "Select two different valid locations for pickup and drop-off." });
+            return BadRequest(new { error = "Select two different valid locations inside Tuni for pickup and drop-off." });
 
         return Ok(result);
     }
@@ -84,6 +90,12 @@ public sealed class RidesController(
         [FromBody] CreateRideRequest request,
         CancellationToken ct)
     {
+        if (IsOutsideTuni(request.PickupId, request.PickupLat, request.PickupLng) ||
+            IsOutsideTuni(request.DropoffId, request.DropoffLat, request.DropoffLng))
+        {
+            return BadRequest(new { error = $"Service is currently available only inside Tuni town (within {routingService.ServiceRadiusKm:0.#} km of Tuni Center)." });
+        }
+
         var estimate = await routingService.CalculateEstimatesAsync(
             new FareEstimateRequest(
                 request.PickupId,
@@ -99,7 +111,7 @@ public sealed class RidesController(
             ct);
 
         if (estimate is null)
-            return BadRequest(new { error = "Pickup and drop-off must be two different valid locations." });
+            return BadRequest(new { error = "Pickup and drop-off must be two different valid locations inside Tuni." });
 
         var pickupHub = routingService.GetLandmark(request.PickupId);
         var dropoffHub = routingService.GetLandmark(request.DropoffId);
@@ -379,5 +391,14 @@ public sealed class RidesController(
                 await hubContext.Clients.Group(RideHub.UserGroup(txn.DriverUserId)).SendAsync("TransactionCreated", txn, ct);
             }
         }
+    }
+
+    private bool IsOutsideTuni(string landmarkId, double? lat, double? lng)
+    {
+        if (lat.HasValue && lng.HasValue)
+            return !routingService.IsInsideServiceArea(new MapPoint(lat.Value, lng.Value));
+
+        var hub = routingService.GetLandmark(landmarkId);
+        return hub is not null && !routingService.IsInsideServiceArea(new MapPoint(hub.Lat, hub.Lng));
     }
 }
