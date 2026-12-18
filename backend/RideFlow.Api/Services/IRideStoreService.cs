@@ -17,5 +17,9 @@ public interface IRideStoreService
         CancellationToken ct = default);
     Task<DriverProfile> UpdateDriverOnlineAsync(string? userId, bool online, CancellationToken ct = default);
     Task<PaymentTransaction> RecordRidePaymentAsync(Ride ride, DriverProfile driver, decimal commissionPercent, CancellationToken ct = default);
+    Task<(PaymentTransaction? Transaction, DriverProfile? DriverProfile, bool AlreadyCaptured)> CaptureRazorpayPaymentAsync(
+        string orderId,
+        string paymentId,
+        CancellationToken ct = default);
     Task<PaymentTransaction?> ApplyTipToTransactionAsync(string rideId, decimal newTip, DriverProfile driver, CancellationToken ct = default);
 }

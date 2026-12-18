@@ -6,6 +6,7 @@ import { RideRealtimeService } from './services/ride-realtime.service';
 import { RideFlowStateService } from './services/rideflow-state.service';
 import { CityMapComponent } from './components/city-map/city-map.component';
 import { ReceiptModalComponent } from './components/receipt-modal/receipt-modal.component';
+import { RazorpayCheckoutModalComponent } from './components/razorpay-checkout-modal/razorpay-checkout-modal.component';
 
 @Component({
   selector: 'app-root',
@@ -16,6 +17,7 @@ import { ReceiptModalComponent } from './components/receipt-modal/receipt-modal.
     RouterLinkActive,
     CityMapComponent,
     ReceiptModalComponent,
+    RazorpayCheckoutModalComponent,
   ],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css',

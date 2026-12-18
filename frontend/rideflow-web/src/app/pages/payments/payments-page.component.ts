@@ -92,9 +92,28 @@ import { RideFlowStateService } from '../../services/rideflow-state.service';
                     <span class="txn-id">{{ txn.id }}</span>
                     <span class="muted-note"> · {{ txn.rideId }}</span>
                   </div>
-                  <span class="status-badge" [class.paid]="txn.status === 'Paid'" [class.refunded]="txn.status === 'Refunded'">
-                    {{ txn.status }}
-                  </span>
+                  <div class="inline-actions">
+                    @if (txn.gatewaySignatureVerified && txn.status === 'Paid') {
+                      <span class="status-badge paid">HMAC Verified</span>
+                    }
+                    <span
+                      class="status-badge"
+                      [class.paid]="txn.status === 'Paid'"
+                      [class.open]="txn.status === 'Pending Payment'"
+                      [class.refunded]="txn.status === 'Refunded'"
+                    >
+                      {{ txn.status }}
+                    </span>
+                    @if (txn.status === 'Pending Payment' && d.role !== 'Driver') {
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        (click)="payWithRazorpay(txn.rideId)"
+                      >
+                        Pay ₹{{ txn.grossAmount + txn.tipAmount }} via Razorpay
+                      </button>
+                    }
+                  </div>
                 </div>
                 <div class="ledger-route">{{ txn.routeLabel }}</div>
                 <div class="ledger-split">
@@ -103,7 +122,12 @@ import { RideFlowStateService } from '../../services/rideflow-state.service';
                   <span>Driver: <strong>₹{{ txn.driverShare + txn.tipAmount }}</strong></span>
                 </div>
                 <div class="ledger-meta">
-                  <span>{{ txn.paymentMethod }} · <code>{{ txn.gatewayRef }}</code></span>
+                  <span>
+                    {{ txn.paymentMethod }} · <code>{{ txn.gatewayPaymentId || txn.gatewayRef }}</code>
+                    @if (txn.gatewayRefundId) {
+                      <span> · Refund: <code>{{ txn.gatewayRefundId }}</code></span>
+                    }
+                  </span>
                   <span>{{ txn.createdAt | date:'d MMM, h:mm a' }}</span>
                 </div>
               </article>
@@ -138,6 +162,10 @@ export class PaymentsPageComponent implements OnInit, OnDestroy {
       next: (res) => this.data.set(res),
       error: () => this.state.showToast('Unable to load payment transactions.'),
     });
+  }
+
+  payWithRazorpay(rideId: string): void {
+    this.state.startRazorpayCheckout(rideId);
   }
 
   withdraw(): void {

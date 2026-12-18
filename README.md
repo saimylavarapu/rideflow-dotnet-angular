@@ -102,10 +102,23 @@ cd ../../backend/RideFlow.Api
 ASPNETCORE_ENVIRONMENT=Development dotnet run
 ```
 
+## Phase 2A — Razorpay UPI/Card Checkout & Webhook Settlement
+
+- **Order Creation (`POST /api/payments/razorpay/create-order`):** Creates a Razorpay order in paise (`INR`) for completed or active UPI/Card rides (enforcing Rider ownership and rejecting Cash rides).
+- **Cryptographic HMAC-SHA256 Verification (`POST /api/payments/razorpay/verify`):** Verifies `HMAC-SHA256(KeySecret, orderId + "|" + paymentId)` in constant time (`CryptographicOperations.FixedTimeEquals`) before crediting `DriverProfile.WalletBalance` idempotently.
+- **Signed Webhook Capture (`POST /api/payments/razorpay/webhook`):** Validates the `X-Razorpay-Signature` header (`HMAC-SHA256(WebhookSecret, rawBody)`), rejects tampered webhooks with `401 Unauthorized`, and idempotently settles `payment.captured` / `order.paid` events (never double-credits).
+- **Gateway Refunds (`POST /api/admin/transactions/{id}/refund`):** Calls Razorpay's Refund API on captured payments, stores `GatewayRefundId` (`rfnd_...`), and claws back driver wallet credit.
+- **Sandbox vs Live Mode:** Runs in cryptographic HMAC Sandbox mode locally without keys; set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` to switch automatically to live `checkout.razorpay.com` popups and Razorpay REST APIs.
+
 ### Production Environment Variables
 ```bash
 export ASPNETCORE_ENVIRONMENT=Production
 export RIDEFLOW_JWT_KEY="replace-with-a-32-plus-character-cryptographic-secret"
 export SeedDemoData=false
 export Swagger__Enabled=false
+
+# Optional: switch Razorpay from HMAC Sandbox to Live / Razorpay Test Keys
+export RAZORPAY_KEY_ID="rzp_test_xxxxxxxxxxxx"
+export RAZORPAY_KEY_SECRET="your_razorpay_key_secret"
+export RAZORPAY_WEBHOOK_SECRET="your_razorpay_webhook_secret"
 ```

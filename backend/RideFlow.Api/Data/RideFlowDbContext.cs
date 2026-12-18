@@ -46,6 +46,7 @@ public sealed class RideFlowDbContext(DbContextOptions<RideFlowDbContext> option
         modelBuilder.Entity<PaymentTransaction>(entity =>
         {
             entity.HasIndex(t => t.RideId);
+            entity.HasIndex(t => t.GatewayOrderId);
             entity.HasIndex(t => t.CreatedAt);
             entity.Property(t => t.GrossAmount).HasPrecision(10, 2);
             entity.Property(t => t.CommissionPercent).HasPrecision(5, 2);
@@ -242,7 +243,12 @@ public static class DbInitializer
                     DriverName = demoDriver.FullName,
                     RouteLabel = "Tuni Railway Station → Raja Ground",
                     PaymentMethod = "UPI",
+                    GatewayProvider = "Razorpay",
                     GatewayRef = "UPI/435192841001",
+                    GatewayOrderId = "order_seed_841001",
+                    GatewayPaymentId = "pay_seed_841001",
+                    GatewaySignatureVerified = true,
+                    PaidAt = ride1Time,
                     GrossAmount = 71,
                     CommissionPercent = 18.0m,
                     PlatformCommission = 13,
@@ -262,7 +268,12 @@ public static class DbInitializer
                     DriverName = demoDriver.FullName,
                     RouteLabel = "Tuni APSRTC Bus Stand → Pedda Veedhi",
                     PaymentMethod = "Card",
+                    GatewayProvider = "Razorpay",
                     GatewayRef = "CARD/rzp_pay_839202",
+                    GatewayOrderId = "order_seed_839202",
+                    GatewayPaymentId = "pay_seed_839202",
+                    GatewaySignatureVerified = true,
+                    PaidAt = ride2Time,
                     GrossAmount = 50,
                     CommissionPercent = 18.0m,
                     PlatformCommission = 9,

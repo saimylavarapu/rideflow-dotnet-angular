@@ -177,12 +177,31 @@ namespace RideFlow.Api.Data.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("GatewayOrderId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("GatewayPaymentId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("GatewayProvider")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("GatewayRef")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("GatewayRefundId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("GatewaySignatureVerified")
+                        .HasColumnType("INTEGER");
+
                     b.Property<decimal>("GrossAmount")
                         .HasPrecision(10, 2)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("PaidAt")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PaymentMethod")
@@ -220,6 +239,8 @@ namespace RideFlow.Api.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAt");
+
+                    b.HasIndex("GatewayOrderId");
 
                     b.HasIndex("RideId");
 

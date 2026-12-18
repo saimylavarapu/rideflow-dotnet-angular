@@ -17,11 +17,14 @@ import {
   PaymentTransaction,
   PlaceSearchResult,
   PlatformSetting,
+  RazorpayOrderResponse,
+  RazorpayVerifyResponse,
   RegisterRequest,
   Ride,
   RideMutationResponse,
   SupportTicket,
   UserSummary,
+  VerifyRazorpayPaymentRequest,
   WithdrawResponse,
 } from '../models/rideflow.models';
 
@@ -108,6 +111,16 @@ export class RideFlowApiService {
   // Payments & Ledger
   getMyPayments(): Observable<MyPaymentsResponse> {
     return this.http.get<MyPaymentsResponse>(`${this.baseUrl}/payments/my`);
+  }
+
+  createRazorpayOrder(rideId: string): Observable<RazorpayOrderResponse> {
+    return this.http.post<RazorpayOrderResponse>(`${this.baseUrl}/payments/razorpay/create-order`, {
+      rideId,
+    });
+  }
+
+  verifyRazorpayPayment(request: VerifyRazorpayPaymentRequest): Observable<RazorpayVerifyResponse> {
+    return this.http.post<RazorpayVerifyResponse>(`${this.baseUrl}/payments/razorpay/verify`, request);
   }
 
   withdrawDriverWallet(): Observable<WithdrawResponse> {

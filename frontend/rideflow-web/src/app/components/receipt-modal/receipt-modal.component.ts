@@ -65,9 +65,9 @@ import { Ride } from '../../models/rideflow.models';
             id="btn-submit-receipt"
             type="button"
             class="primary-btn"
-            (click)="submitReceipt.emit({ rideId: ride.id, rating: selectedRating, tip: selectedTip })"
+            (click)="submitReceipt.emit({ rideId: ride.id, rating: selectedRating, tip: selectedTip, payNow: isRazorpayMethod(ride) })"
           >
-            Done &amp; Save Receipt
+            {{ isRazorpayMethod(ride) ? 'Save Tip & Pay ₹' + (ride.fare + selectedTip) + ' via Razorpay' : 'Done & Save Receipt' }}
           </button>
         </div>
       </div>
@@ -76,7 +76,7 @@ import { Ride } from '../../models/rideflow.models';
 })
 export class ReceiptModalComponent implements OnChanges {
   @Input() ride: Ride | null = null;
-  @Output() submitReceipt = new EventEmitter<{ rideId: string; rating: number; tip: number }>();
+  @Output() submitReceipt = new EventEmitter<{ rideId: string; rating: number; tip: number; payNow?: boolean }>();
 
   readonly stars = [1, 2, 3, 4, 5];
   readonly tipChoices = [0, 20, 50, 100];
@@ -86,5 +86,9 @@ export class ReceiptModalComponent implements OnChanges {
   ngOnChanges(): void {
     this.selectedRating = 5;
     this.selectedTip = 0;
+  }
+
+  isRazorpayMethod(ride: Ride): boolean {
+    return ride.paymentMethod === 'UPI' || ride.paymentMethod === 'Card';
   }
 }

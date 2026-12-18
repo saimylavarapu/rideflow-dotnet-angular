@@ -112,6 +112,7 @@ builder.Services.AddAuthorization();
 builder.Services.AddSingleton<IRoutingService, RoutingService>();
 builder.Services.AddScoped<IRideStoreService, EfRideStoreService>();
 builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();
+builder.Services.AddSingleton<IRazorpayGatewayService, RazorpayGatewayService>();
 
 // CORS for Angular dev server + SignalR WebSockets
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()

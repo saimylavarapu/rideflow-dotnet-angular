@@ -35,7 +35,13 @@ public sealed class PaymentTransaction
     public string DriverName { get; set; } = string.Empty;
     public string RouteLabel { get; set; } = string.Empty;
     public string PaymentMethod { get; set; } = "UPI";
+    public string GatewayProvider { get; set; } = "Razorpay";
     public string GatewayRef { get; set; } = string.Empty;
+    public string? GatewayOrderId { get; set; }
+    public string? GatewayPaymentId { get; set; }
+    public bool GatewaySignatureVerified { get; set; }
+    public DateTimeOffset? PaidAt { get; set; }
+    public string? GatewayRefundId { get; set; }
     public decimal GrossAmount { get; set; }
     public decimal CommissionPercent { get; set; }
     public decimal PlatformCommission { get; set; }

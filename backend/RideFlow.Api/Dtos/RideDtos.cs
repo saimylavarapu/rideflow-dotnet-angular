@@ -128,6 +128,40 @@ public sealed record WithdrawResponse(
     DriverProfile DriverProfile
 );
 
+// Razorpay Checkout & Webhook DTOs
+public sealed record CreateRazorpayOrderRequest(
+    [Required] string RideId
+);
+
+public sealed record RazorpayOrderResponse(
+    string Mode,
+    string KeyId,
+    string OrderId,
+    string TransactionId,
+    string RideId,
+    long AmountPaise,
+    decimal AmountInr,
+    string Currency,
+    string CustomerName,
+    string CustomerEmail,
+    string Description,
+    string? SandboxPaymentId = null,
+    string? SandboxSignature = null
+);
+
+public sealed record VerifyRazorpayPaymentRequest(
+    [Required] string RideId,
+    [Required] string OrderId,
+    [Required] string PaymentId,
+    [Required] string Signature
+);
+
+public sealed record RazorpayVerifyResponse(
+    PaymentTransaction Transaction,
+    DriverProfile? DriverProfile,
+    bool AlreadyCaptured
+);
+
 // Admin Portal DTOs
 public sealed record UpdateCommissionRequest(
     [Range(1, 50)] decimal CommissionPercent
