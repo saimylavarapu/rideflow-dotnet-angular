@@ -11,6 +11,8 @@ import {
   MapPoint,
   PickTarget,
   PlaceSearchResult,
+  RazorpayOrderResponse,
+  RazorpayVerifyResponse,
   Ride,
   RouteResult,
 } from '../models/rideflow.models';
@@ -48,6 +50,7 @@ export class RideFlowStateService implements OnDestroy {
   readonly activeCar = signal<ActiveCarPosition | null>(null);
   readonly tripProgressPercent = signal<number>(15);
   readonly pendingReceipt = signal<Ride | null>(null);
+  readonly activeRazorpayOrder = signal<RazorpayOrderResponse | null>(null);
   readonly otpError = signal<string | null>(null);
   readonly busy = signal<boolean>(false);
   readonly toastMessage = signal<string | null>(null);
@@ -503,7 +506,8 @@ export class RideFlowStateService implements OnDestroy {
     this.bookRide(true, picked);
   }
 
-  submitReceipt(payload: { rideId: string; rating: number; tip: number }): void {
+  submitReceipt(payload: { rideId: string; rating: number; tip: number; payNow?: boolean }): void {
+    const rideSnapshot = this.pendingReceipt();
     this.api.rateRide(payload.rideId, payload.rating, payload.tip).subscribe({
       next: (res) => {
         if (this.auth.isDriver()) {
@@ -511,9 +515,40 @@ export class RideFlowStateService implements OnDestroy {
         }
         this.pendingReceipt.set(null);
         this.refreshRides();
-        this.showToast('Thanks for riding with RideFlow!');
+
+        const isOnlineRazorpay =
+          payload.payNow &&
+          rideSnapshot &&
+          (rideSnapshot.paymentMethod === 'UPI' || rideSnapshot.paymentMethod === 'Card') &&
+          res.transaction?.status !== 'Paid';
+
+        if (isOnlineRazorpay) {
+          this.startRazorpayCheckout(payload.rideId);
+        } else {
+          this.showToast('Thanks for riding with RideFlow Tuni!');
+        }
       },
     });
+  }
+
+  startRazorpayCheckout(rideId: string): void {
+    this.api.createRazorpayOrder(rideId).subscribe({
+      next: (order) => this.activeRazorpayOrder.set(order),
+      error: (err: HttpErrorResponse) => {
+        this.showToast(err.error?.error ?? 'Could not initialize Razorpay checkout.');
+      },
+    });
+  }
+
+  onRazorpayVerified(res: RazorpayVerifyResponse): void {
+    this.activeRazorpayOrder.set(null);
+    if (this.auth.isDriver() && res.driverProfile) {
+      this.driverProfile.set(res.driverProfile);
+    }
+    this.refreshRides();
+    this.showToast(
+      `Payment verified via Razorpay HMAC (${res.transaction.gatewayPaymentId ?? res.transaction.id})!`
+    );
   }
 
   rebookRide(ride: Ride): void {

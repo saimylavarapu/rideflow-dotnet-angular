@@ -31,7 +31,7 @@ public sealed class AdminAndPaymentsTests
         var settings = await commResp.Content.ReadFromJsonAsync<PlatformSetting>();
         Assert.Equal(25m, settings!.CommissionPercent);
 
-        // 2. UPI ride completed -> Driver wallet credited with 75% share + 100% tip
+        // 2. UPI ride completed -> Pending Payment until Razorpay Checkout HMAC confirms capture
         var upiCreate = await rider.PostAsJsonAsync("/api/rides", new CreateRideRequest(
             PickupId: "tuni_railway",
             DropoffId: "raja_ground",
@@ -52,10 +52,28 @@ public sealed class AdminAndPaymentsTests
         var expectedUpiCommission = Math.Round(upiRide.Fare * 25m / 100m, 0, MidpointRounding.AwayFromZero);
         var expectedUpiDriverShare = upiRide.Fare - expectedUpiCommission;
 
+        Assert.Equal("Pending Payment", upiCompleted.Transaction.Status);
+        Assert.Equal(0m, upiCompleted.Transaction.DriverWalletDelta);
         Assert.Equal(25m, upiCompleted.Transaction.CommissionPercent);
         Assert.Equal(expectedUpiCommission, upiCompleted.Transaction.PlatformCommission);
         Assert.Equal(expectedUpiDriverShare, upiCompleted.Transaction.DriverShare);
-        Assert.Equal(expectedUpiDriverShare, upiCompleted.Transaction.DriverWalletDelta);
+
+        // Rider completes Razorpay UPI checkout -> cryptographically verified -> Driver wallet credited!
+        var orderResp = await rider.PostAsJsonAsync("/api/payments/razorpay/create-order", new CreateRazorpayOrderRequest(upiRide.Id));
+        Assert.Equal(HttpStatusCode.OK, orderResp.StatusCode);
+        var order = (await orderResp.Content.ReadFromJsonAsync<RazorpayOrderResponse>())!;
+        Assert.Equal((long)(upiRide.Fare * 100m), order.AmountPaise);
+
+        var verifyResp = await rider.PostAsJsonAsync("/api/payments/razorpay/verify", new VerifyRazorpayPaymentRequest(
+            upiRide.Id,
+            order.OrderId,
+            order.SandboxPaymentId!,
+            order.SandboxSignature!));
+        Assert.Equal(HttpStatusCode.OK, verifyResp.StatusCode);
+        var verified = (await verifyResp.Content.ReadFromJsonAsync<RazorpayVerifyResponse>())!;
+        Assert.Equal("Paid", verified.Transaction.Status);
+        Assert.True(verified.Transaction.GatewaySignatureVerified);
+        Assert.Equal(expectedUpiDriverShare, verified.Transaction.DriverWalletDelta);
 
         // Rider tips ₹20 -> 100% goes to Driver wallet
         var tipResp = await rider.PostAsJsonAsync($"/api/rides/{upiRide.Id}/rate", new RateRideRequest(5, 20m));
@@ -96,11 +114,12 @@ public sealed class AdminAndPaymentsTests
         Assert.Equal("Settled", withdrawn.Payout.Status);
         Assert.Equal(0m, withdrawn.DriverProfile.WalletBalance);
 
-        // 5. Admin refunds the UPI transaction -> status becomes Refunded and wallet reflects clawback
+        // 5. Admin refunds the captured UPI transaction -> populates GatewayRefundId and reverses wallet
         var refundResp = await admin.PostAsync($"/api/admin/transactions/{upiCompleted.Transaction.Id}/refund", null);
         Assert.Equal(HttpStatusCode.OK, refundResp.StatusCode);
         var refundedTxn = (await refundResp.Content.ReadFromJsonAsync<PaymentTransaction>())!;
         Assert.Equal("Refunded", refundedTxn.Status);
+        Assert.StartsWith("rfnd_", refundedTxn.GatewayRefundId);
 
         // Second refund attempt returns 400 Bad Request
         var doubleRefund = await admin.PostAsync($"/api/admin/transactions/{upiCompleted.Transaction.Id}/refund", null);

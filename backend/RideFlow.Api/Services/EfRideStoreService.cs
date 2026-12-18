@@ -148,27 +148,64 @@ public sealed class EfRideStoreService(RideFlowDbContext db) : IRideStoreService
     {
         var existing = await db.PaymentTransactions.FirstOrDefaultAsync(t => t.RideId == ride.Id, ct);
         if (existing is not null)
+        {
+            if (ride.Status == "completed" && existing.DriverUserId != driver.UserId)
+            {
+                existing.DriverUserId = driver.UserId;
+                existing.DriverName = ride.DriverName;
+            }
             return existing;
+        }
 
         var rider = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == ride.RiderUserId, ct);
         var platformCommission = Math.Round(ride.Fare * commissionPercent / 100m, 0, MidpointRounding.AwayFromZero);
         var driverShare = Math.Max(0m, ride.Fare - platformCommission);
         var isCash = ride.PaymentMethod.Equals("Cash", StringComparison.OrdinalIgnoreCase);
+        var isRazorpay = ride.PaymentMethod.Equals("UPI", StringComparison.OrdinalIgnoreCase)
+            || ride.PaymentMethod.Equals("Card", StringComparison.OrdinalIgnoreCase);
 
-        var walletDelta = isCash ? -platformCommission : driverShare;
+        if (ride.Status == "completed")
+        {
+            driver.TripsToday += 1;
+        }
 
-        driver.EarningsToday += driverShare;
+        if (isRazorpay)
+        {
+            // Online UPI/Card rides remain Pending Payment until Razorpay Checkout HMAC or Webhook confirms capture
+            var pendingTxn = new PaymentTransaction
+            {
+                Id = $"TXN-{RandomNumberGenerator.GetInt32(100000, 999999)}",
+                RideId = ride.Id,
+                RiderUserId = ride.RiderUserId,
+                RiderName = rider?.FullName ?? "Rider",
+                DriverUserId = driver.UserId,
+                DriverName = ride.DriverName,
+                RouteLabel = $"{ride.PickupName} → {ride.DropoffName}",
+                PaymentMethod = ride.PaymentMethod,
+                GatewayProvider = "Razorpay",
+                GatewayRef = "PENDING/RAZORPAY",
+                GatewaySignatureVerified = false,
+                GrossAmount = ride.Fare,
+                CommissionPercent = commissionPercent,
+                PlatformCommission = platformCommission,
+                DriverShare = driverShare,
+                TipAmount = ride.Tip,
+                DriverWalletDelta = 0,
+                Status = "Pending Payment",
+                CreatedAt = DateTimeOffset.UtcNow,
+            };
+
+            db.PaymentTransactions.Add(pendingTxn);
+            return pendingTxn;
+        }
+
+        var walletDelta = isCash ? -platformCommission : driverShare + ride.Tip;
+        driver.EarningsToday += driverShare + ride.Tip;
         driver.WalletBalance += walletDelta;
-        driver.TripsToday += 1;
 
         var refSuffix = RandomNumberGenerator.GetInt32(100000, 999999);
-        var gatewayRef = ride.PaymentMethod.ToUpperInvariant() switch
-        {
-            "UPI" => $"UPI/435192{refSuffix}",
-            "CARD" => $"CARD/rzp_pay_{refSuffix}",
-            "WALLET" => $"WALLET/RFW{refSuffix}",
-            _ => $"CASH/DIRECT_{refSuffix}",
-        };
+        var gatewayRef = isCash ? $"CASH/DIRECT_{refSuffix}" : $"WALLET/RFW{refSuffix}";
+        var now = DateTimeOffset.UtcNow;
 
         var txn = new PaymentTransaction
         {
@@ -180,7 +217,10 @@ public sealed class EfRideStoreService(RideFlowDbContext db) : IRideStoreService
             DriverName = ride.DriverName,
             RouteLabel = $"{ride.PickupName} → {ride.DropoffName}",
             PaymentMethod = ride.PaymentMethod,
+            GatewayProvider = isCash ? "Cash" : "Wallet",
             GatewayRef = gatewayRef,
+            GatewaySignatureVerified = !isCash,
+            PaidAt = now,
             GrossAmount = ride.Fare,
             CommissionPercent = commissionPercent,
             PlatformCommission = platformCommission,
@@ -188,11 +228,45 @@ public sealed class EfRideStoreService(RideFlowDbContext db) : IRideStoreService
             TipAmount = ride.Tip,
             DriverWalletDelta = walletDelta,
             Status = "Paid",
-            CreatedAt = DateTimeOffset.UtcNow,
+            CreatedAt = now,
         };
 
         db.PaymentTransactions.Add(txn);
         return txn;
+    }
+
+    public async Task<(PaymentTransaction? Transaction, DriverProfile? DriverProfile, bool AlreadyCaptured)> CaptureRazorpayPaymentAsync(
+        string orderId,
+        string paymentId,
+        CancellationToken ct = default)
+    {
+        var txn = await db.PaymentTransactions.FirstOrDefaultAsync(t => t.GatewayOrderId == orderId, ct);
+        if (txn is null)
+            return (null, null, false);
+
+        var driver = await GetDriverProfileAsync(txn.DriverUserId, ct);
+
+        // Idempotent guard: prevent double wallet credit if both client verify and Razorpay webhook fire
+        if (txn.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase) && txn.GatewaySignatureVerified)
+            return (txn, driver, true);
+
+        if (txn.Status.Equals("Refunded", StringComparison.OrdinalIgnoreCase))
+            return (txn, driver, true);
+
+        var totalCredit = txn.DriverShare + txn.TipAmount;
+        txn.Status = "Paid";
+        txn.GatewayProvider = "Razorpay";
+        txn.GatewayPaymentId = paymentId;
+        txn.GatewayRef = $"{txn.PaymentMethod.ToUpperInvariant()}/{paymentId}";
+        txn.GatewaySignatureVerified = true;
+        txn.PaidAt = DateTimeOffset.UtcNow;
+        txn.DriverWalletDelta = totalCredit;
+
+        driver.EarningsToday += totalCredit;
+        driver.WalletBalance += totalCredit;
+
+        await db.SaveChangesAsync(ct);
+        return (txn, driver, false);
     }
 
     public async Task<PaymentTransaction?> ApplyTipToTransactionAsync(
@@ -209,9 +283,12 @@ public sealed class EfRideStoreService(RideFlowDbContext db) : IRideStoreService
         if (tipDelta > 0)
         {
             txn.TipAmount = newTip;
-            txn.DriverWalletDelta += tipDelta;
-            driver.EarningsToday += tipDelta;
-            driver.WalletBalance += tipDelta;
+            if (txn.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase))
+            {
+                txn.DriverWalletDelta += tipDelta;
+                driver.EarningsToday += tipDelta;
+                driver.WalletBalance += tipDelta;
+            }
         }
         return txn;
     }

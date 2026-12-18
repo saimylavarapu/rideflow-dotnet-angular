@@ -213,7 +213,13 @@ export interface PaymentTransaction {
   driverName: string;
   routeLabel: string;
   paymentMethod: string;
+  gatewayProvider?: string;
   gatewayRef: string;
+  gatewayOrderId?: string | null;
+  gatewayPaymentId?: string | null;
+  gatewaySignatureVerified?: boolean;
+  paidAt?: string | null;
+  gatewayRefundId?: string | null;
   grossAmount: number;
   commissionPercent: number;
   platformCommission: number;
@@ -284,6 +290,35 @@ export interface MyPaymentsResponse {
 export interface WithdrawResponse {
   payout: DriverPayout;
   driverProfile: DriverProfile;
+}
+
+export interface RazorpayOrderResponse {
+  mode: 'live' | 'sandbox' | string;
+  keyId: string;
+  orderId: string;
+  transactionId: string;
+  rideId: string;
+  amountPaise: number;
+  amountInr: number;
+  currency: string;
+  customerName: string;
+  customerEmail: string;
+  description: string;
+  sandboxPaymentId?: string | null;
+  sandboxSignature?: string | null;
+}
+
+export interface VerifyRazorpayPaymentRequest {
+  rideId: string;
+  orderId: string;
+  paymentId: string;
+  signature: string;
+}
+
+export interface RazorpayVerifyResponse {
+  transaction: PaymentTransaction;
+  driverProfile: DriverProfile | null;
+  alreadyCaptured: boolean;
 }
 
 export interface AdminMetrics {

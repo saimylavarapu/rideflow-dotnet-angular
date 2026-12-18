@@ -152,10 +152,18 @@ type AdminTab = 'overview' | 'transactions' | 'drivers' | 'tickets';
                     <span class="muted-note"> · {{ txn.rideId }} · Rider: {{ txn.riderName }} · Driver: {{ txn.driverName }}</span>
                   </div>
                   <div class="inline-actions">
-                    <span class="status-badge" [class.paid]="txn.status === 'Paid'" [class.refunded]="txn.status === 'Refunded'">
+                    @if (txn.gatewaySignatureVerified && txn.status === 'Paid') {
+                      <span class="status-badge paid">HMAC Verified</span>
+                    }
+                    <span
+                      class="status-badge"
+                      [class.paid]="txn.status === 'Paid'"
+                      [class.open]="txn.status === 'Pending Payment'"
+                      [class.refunded]="txn.status === 'Refunded'"
+                    >
                       {{ txn.status }}
                     </span>
-                    @if (txn.status !== 'Refunded') {
+                    @if (txn.status === 'Paid') {
                       <button
                         type="button"
                         class="mini-btn danger-mini"
@@ -174,7 +182,12 @@ type AdminTab = 'overview' | 'transactions' | 'drivers' | 'tickets';
                   <span>Wallet Delta: <strong>{{ txn.driverWalletDelta >= 0 ? '+' : '' }}₹{{ txn.driverWalletDelta }}</strong></span>
                 </div>
                 <div class="ledger-meta">
-                  <span>{{ txn.paymentMethod }} · <code>{{ txn.gatewayRef }}</code></span>
+                  <span>
+                    {{ txn.paymentMethod }} · <code>{{ txn.gatewayPaymentId || txn.gatewayRef }}</code>
+                    @if (txn.gatewayRefundId) {
+                      <span> · Refund: <code>{{ txn.gatewayRefundId }}</code></span>
+                    }
+                  </span>
                   <span>{{ txn.createdAt | date:'d MMM, h:mm a' }}</span>
                 </div>
               </article>

@@ -96,6 +96,12 @@
   (submitReceipt)="state.submitReceipt($event)"
 />
 
+<app-razorpay-checkout-modal
+  [order]="state.activeRazorpayOrder()"
+  (closed)="state.activeRazorpayOrder.set(null)"
+  (verified)="state.onRazorpayVerified($event)"
+/>
+
 @if (state.toastMessage()) {
   <div id="toast" class="toast" role="status" aria-live="polite">{{ state.toastMessage() }}</div>
 }

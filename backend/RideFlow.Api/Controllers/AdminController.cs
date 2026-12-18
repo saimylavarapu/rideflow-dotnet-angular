@@ -18,6 +18,7 @@ namespace RideFlow.Api.Controllers;
 public sealed class AdminController(
     RideFlowDbContext db,
     IRideStoreService storeService,
+    IRazorpayGatewayService razorpay,
     IHubContext<RideHub> hubContext) : ControllerBase
 {
     private static readonly HashSet<string> AllowedTicketStatuses = new(StringComparer.OrdinalIgnoreCase)
@@ -44,7 +45,7 @@ public sealed class AdminController(
         var totalUsers = await db.Users.CountAsync(ct);
         var completedRides = await db.Rides.CountAsync(r => r.Status == "completed", ct);
 
-        var paidTxns = transactions.Where(t => !t.Status.Equals("Refunded", StringComparison.OrdinalIgnoreCase)).ToList();
+        var paidTxns = transactions.Where(t => t.Status.Equals("Paid", StringComparison.OrdinalIgnoreCase)).ToList();
         var refundedTxns = transactions.Where(t => t.Status.Equals("Refunded", StringComparison.OrdinalIgnoreCase)).ToList();
 
         var metrics = new AdminMetricsDto(
@@ -133,6 +134,17 @@ public sealed class AdminController(
 
         if (txn.Status.Equals("Refunded", StringComparison.OrdinalIgnoreCase))
             return BadRequest(new { error = "Transaction is already refunded." });
+
+        if (txn.Status.Equals("Pending Payment", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { error = "Cannot refund an unpaid pending transaction." });
+
+        if (txn.GatewayProvider.Equals("Razorpay", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(txn.GatewayPaymentId))
+        {
+            var amountPaise = (long)Math.Round((txn.GrossAmount + txn.TipAmount) * 100m, MidpointRounding.AwayFromZero);
+            var refund = await razorpay.RefundPaymentAsync(txn.GatewayPaymentId, amountPaise, ct);
+            txn.GatewayRefundId = refund.RefundId;
+        }
 
         txn.Status = "Refunded";
 
