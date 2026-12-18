@@ -176,7 +176,7 @@ import { RideFlowStateService } from '../../services/rideflow-state.service';
                 id="reg-plate"
                 name="plate"
                 type="text"
-                placeholder="KA-01-RF-2026"
+                placeholder="AP-05-RF-2026"
                 [(ngModel)]="plate"
               />
             </div>
@@ -206,7 +206,7 @@ export class LoginPageComponent implements OnInit {
   password = '';
   role: UserRole = 'Rider';
   vehicle = 'Maruti Suzuki Dzire';
-  plate = 'KA-01-RF-2026';
+  plate = 'AP-05-RF-2026';
 
   private returnUrl = '/rider';
 

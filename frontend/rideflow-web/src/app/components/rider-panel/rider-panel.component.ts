@@ -96,14 +96,14 @@ import {
         </div>
 
         <div class="quick-places" aria-label="Quick destination presets">
-          <button type="button" class="quick-chip" (click)="applyPreset.emit({ pickupId: 'indiranagar', dropoffId: 'mg_road' })">
-            Indiranagar → MG Road
+          <button type="button" class="quick-chip" (click)="applyPreset.emit({ pickupId: 'tuni_railway', dropoffId: 'tuni_bus_stand' })">
+            Railway Stn → Bus Stand
           </button>
-          <button type="button" class="quick-chip" (click)="applyPreset.emit({ pickupId: 'koramangala', dropoffId: 'whitefield' })">
-            Koramangala → ITPL
+          <button type="button" class="quick-chip" (click)="applyPreset.emit({ pickupId: 'tuni_bus_stand', dropoffId: 'raja_ground' })">
+            Bus Stand → Raja Ground
           </button>
-          <button type="button" class="quick-chip" (click)="applyPreset.emit({ pickupId: 'hsr', dropoffId: 'yelahanka' })">
-            HSR → Airport Rd
+          <button type="button" class="quick-chip" (click)="applyPreset.emit({ pickupId: 'tuni_hospital', dropoffId: 'pedda_veedhi' })">
+            Area Hospital → Pedda Veedhi
           </button>
         </div>
 
@@ -280,8 +280,8 @@ import {
 })
 export class RiderPanelComponent {
   @Input() landmarks: Landmark[] = [];
-  @Input() pickupId = 'indiranagar';
-  @Input() dropoffId = 'koramangala';
+  @Input() pickupId = 'tuni_railway';
+  @Input() dropoffId = 'raja_ground';
   @Input() customPickup: PlaceSearchResult | null = null;
   @Input() customDropoff: PlaceSearchResult | null = null;
   @Input() selectedTierId = 'go';

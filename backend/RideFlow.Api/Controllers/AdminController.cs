@@ -116,7 +116,8 @@ public sealed class AdminController(
         db.DriverPayouts.Add(payout);
         await db.SaveChangesAsync(ct);
 
-        await hubContext.Clients.All.SendAsync("DriverProfileUpdated", driver, ct);
+        await hubContext.Clients.Group(RideHub.UserGroup(driver.UserId)).SendAsync("DriverProfileUpdated", driver, ct);
+        await hubContext.Clients.Group(RideHub.AdminRoleGroup).SendAsync("DriverProfileUpdated", driver, ct);
         return Ok(new WithdrawResponse(payout, driver));
     }
 
@@ -145,7 +146,12 @@ public sealed class AdminController(
         }
 
         await db.SaveChangesAsync(ct);
-        await hubContext.Clients.All.SendAsync("TransactionCreated", txn, ct);
+        await hubContext.Clients.Group(RideHub.UserGroup(txn.RiderUserId)).SendAsync("TransactionCreated", txn, ct);
+        await hubContext.Clients.Group(RideHub.AdminRoleGroup).SendAsync("TransactionCreated", txn, ct);
+        if (!string.IsNullOrWhiteSpace(txn.DriverUserId))
+        {
+            await hubContext.Clients.Group(RideHub.UserGroup(txn.DriverUserId)).SendAsync("TransactionCreated", txn, ct);
+        }
         return Ok(txn);
     }
 
@@ -171,7 +177,8 @@ public sealed class AdminController(
         ticket.UpdatedAt = DateTimeOffset.UtcNow;
 
         await db.SaveChangesAsync(ct);
-        await hubContext.Clients.All.SendAsync("TicketUpdated", ticket, ct);
+        await hubContext.Clients.Group(RideHub.UserGroup(ticket.RiderUserId)).SendAsync("TicketUpdated", ticket, ct);
+        await hubContext.Clients.Group(RideHub.AdminRoleGroup).SendAsync("TicketUpdated", ticket, ct);
         return Ok(ticket);
     }
 
@@ -202,7 +209,8 @@ public sealed class AdminController(
             driver.Online = false;
 
         await db.SaveChangesAsync(ct);
-        await hubContext.Clients.All.SendAsync("DriverProfileUpdated", driver, ct);
+        await hubContext.Clients.Group(RideHub.UserGroup(driver.UserId)).SendAsync("DriverProfileUpdated", driver, ct);
+        await hubContext.Clients.Group(RideHub.AdminRoleGroup).SendAsync("DriverProfileUpdated", driver, ct);
         return Ok(driver);
     }
 }

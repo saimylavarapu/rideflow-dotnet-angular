@@ -36,7 +36,8 @@ public sealed class DriverController(
         try
         {
             var updated = await storeService.UpdateDriverOnlineAsync(userId, request.Online, ct);
-            await hubContext.Clients.All.SendAsync("DriverProfileUpdated", updated, ct);
+            await hubContext.Clients.Group(RideHub.UserGroup(updated.UserId)).SendAsync("DriverProfileUpdated", updated, ct);
+            await hubContext.Clients.Group(RideHub.AdminRoleGroup).SendAsync("DriverProfileUpdated", updated, ct);
             return Ok(updated);
         }
         catch (InvalidOperationException ex)

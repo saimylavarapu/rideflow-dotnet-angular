@@ -37,7 +37,7 @@ import { RideFlowApiService } from '../../services/rideflow-api.service';
           <input
             id="map-search-input"
             type="text"
-            placeholder="Search any street, tech park, or airport in India..."
+            placeholder="Search streets, temples, or areas inside Tuni..."
             [(ngModel)]="searchQuery"
             (keyup.enter)="runSearch()"
           />
@@ -73,7 +73,7 @@ import { RideFlowApiService } from '../../services/rideflow-api.service';
 
       @if (pickTarget) {
         <div class="map-banner" role="status">
-          <span>Click anywhere on the map to set {{ pickTarget === 'pickup' ? 'Pickup' : 'Drop-off' }}</span>
+          <span>Click anywhere inside Tuni to set {{ pickTarget === 'pickup' ? 'Pickup' : 'Drop-off' }}</span>
           <button type="button" class="mini-btn" (click)="cancelPick.emit()">Done</button>
         </div>
       }
@@ -88,9 +88,7 @@ import { RideFlowApiService } from '../../services/rideflow-api.service';
         <span><i class="legend-dot pickup"></i> Pickup</span>
         <span><i class="legend-dot dropoff"></i> Drop-off</span>
         <span><i class="legend-dot car"></i> Drivers</span>
-        @if (routeSource) {
-          <span class="route-source-tag">{{ routeSource === 'osrm' ? 'Live Road Route' : 'City Route' }}</span>
-        }
+        <span class="route-source-tag">Tuni Zone (4 km)</span>
       </div>
     </section>
   `,
@@ -99,7 +97,7 @@ export class CityMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   @ViewChild('mapContainer', { static: true }) mapContainer!: ElementRef<HTMLDivElement>;
 
   @Input() landmarks: Landmark[] = [];
-  @Input() center: MapPoint = { lat: 12.9716, lng: 77.5946 };
+  @Input() center: MapPoint = { lat: 17.3590, lng: 82.5430 };
   @Input() pickupPoint: MapPoint | null = null;
   @Input() pickupLabel = 'Pickup';
   @Input() dropoffPoint: MapPoint | null = null;
@@ -132,9 +130,14 @@ export class CityMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   private lastRouteSignature = '';
 
   ngAfterViewInit(): void {
+    const tuniBounds = L.latLngBounds([17.318, 82.495], [17.402, 82.592]);
     this.map = L.map(this.mapContainer.nativeElement, {
       center: [this.center.lat, this.center.lng],
-      zoom: 12,
+      zoom: 15,
+      minZoom: 13,
+      maxZoom: 18,
+      maxBounds: tuniBounds,
+      maxBoundsViscosity: 0.85,
       zoomControl: false,
       attributionControl: true,
     });
@@ -142,6 +145,17 @@ export class CityMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors',
+    }).addTo(this.map);
+
+    // Visual Tuni-only 4 km service area boundary
+    L.circle([this.center.lat, this.center.lng], {
+      radius: 4000,
+      color: '#059669',
+      weight: 2,
+      dashArray: '8 6',
+      fillColor: '#059669',
+      fillOpacity: 0.04,
+      interactive: false,
     }).addTo(this.map);
 
     this.hubLayer.addTo(this.map);
@@ -152,7 +166,7 @@ export class CityMapComponent implements AfterViewInit, OnChanges, OnDestroy {
     this.map.on('click', (ev: L.LeafletMouseEvent) => {
       const lat = Number(ev.latlng.lat.toFixed(5));
       const lng = Number(ev.latlng.lng.toFixed(5));
-      const label = `Pinned (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      const label = `Tuni Pin (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
       this.mapPointPicked.emit({ lat, lng, label, target: this.pickTarget });
     });
 
@@ -246,8 +260,8 @@ export class CityMapComponent implements AfterViewInit, OnChanges, OnDestroy {
         this.map?.setView([lat, lng], 14);
       },
       () => {
-        // Fallback smoothly to Bengaluru center if browser denies geolocation
-        this.map?.setView([this.center.lat, this.center.lng], 12);
+        // Fallback smoothly to Tuni center if browser denies geolocation
+        this.map?.setView([this.center.lat, this.center.lng], 13);
       }
     );
   }

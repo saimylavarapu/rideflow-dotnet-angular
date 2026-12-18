@@ -5,6 +5,8 @@ namespace RideFlow.Api.Services;
 
 public interface IRoutingService
 {
+    double ServiceRadiusKm { get; }
+    bool IsInsideServiceArea(MapPoint point);
     CityDataResponse GetCityData();
     Landmark? GetLandmark(string id);
     VehicleTier GetTier(string id);

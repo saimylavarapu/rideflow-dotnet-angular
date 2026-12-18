@@ -70,14 +70,29 @@ public sealed class RideFlowDbContext(DbContextOptions<RideFlowDbContext> option
 
 public static class DbInitializer
 {
-    public static async Task InitializeAsync(IServiceProvider services)
+    public static async Task InitializeAsync(IServiceProvider services, bool seedDemoData = true)
     {
         using var scope = services.CreateScope();
         var env = scope.ServiceProvider.GetRequiredService<IHostEnvironment>();
         Directory.CreateDirectory(Path.Combine(env.ContentRootPath, "Data"));
 
         var db = scope.ServiceProvider.GetRequiredService<RideFlowDbContext>();
-        await db.Database.EnsureCreatedAsync();
+        var rawConn = db.Database.GetConnectionString();
+        if (!string.IsNullOrWhiteSpace(rawConn))
+        {
+            var sqliteBuilder = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(rawConn);
+            if (!string.IsNullOrWhiteSpace(sqliteBuilder.DataSource) && sqliteBuilder.DataSource != ":memory:")
+            {
+                var fullPath = Path.IsPathRooted(sqliteBuilder.DataSource)
+                    ? sqliteBuilder.DataSource
+                    : Path.GetFullPath(sqliteBuilder.DataSource);
+                var dir = Path.GetDirectoryName(fullPath);
+                if (!string.IsNullOrWhiteSpace(dir))
+                    Directory.CreateDirectory(dir);
+            }
+        }
+
+        await db.Database.MigrateAsync();
 
         if (!await db.PlatformSettings.AnyAsync())
         {
@@ -94,7 +109,7 @@ public static class DbInitializer
             await db.SaveChangesAsync();
         }
 
-        if (!await db.Users.AnyAsync())
+        if (seedDemoData && !await db.Users.AnyAsync())
         {
             var hasher = new PasswordHasher<AppUser>();
 
@@ -135,7 +150,7 @@ public static class DbInitializer
                 UserId = demoDriver.Id,
                 Name = demoDriver.FullName,
                 Vehicle = "Maruti Suzuki Dzire",
-                Plate = "KA-03-MN-4821",
+                Plate = "AP-05-RF-4821",
                 UpiId = "arjun.nair@okhdfcbank",
                 Rating = 4.92,
                 Online = true,
@@ -156,17 +171,21 @@ public static class DbInitializer
                     RiderUserId = demoRider.Id,
                     DriverUserId = demoDriver.Id,
                     Otp = "4291",
-                    PickupId = "indiranagar",
-                    PickupName = "Indiranagar 100ft Rd",
-                    DropoffId = "mg_road",
-                    DropoffName = "MG Road Metro",
+                    PickupId = "tuni_railway",
+                    PickupName = "Tuni Railway Station",
+                    PickupLat = 17.36104,
+                    PickupLng = 82.54332,
+                    DropoffId = "raja_ground",
+                    DropoffName = "Raja Ground",
+                    DropoffLat = 17.35598,
+                    DropoffLng = 82.54170,
                     TierId = "go",
                     TierName = "RideGo",
-                    DistanceKm = 4.2,
-                    DurationMin = 12,
-                    RawFare = 135,
+                    DistanceKm = 1.1,
+                    DurationMin = 5,
+                    RawFare = 71,
                     Discount = 0,
-                    Fare = 135,
+                    Fare = 71,
                     Tip = 20,
                     PaymentMethod = "UPI",
                     Status = "completed",
@@ -174,7 +193,7 @@ public static class DbInitializer
                     DriverName = "Arjun Nair",
                     DriverRating = 4.92,
                     DriverVehicle = "Maruti Suzuki Dzire",
-                    DriverPlate = "KA-03-MN-4821",
+                    DriverPlate = "AP-05-RF-4821",
                     DriverControlled = true,
                     CreatedAt = ride1Time,
                 },
@@ -184,17 +203,21 @@ public static class DbInitializer
                     RiderUserId = demoRider.Id,
                     DriverUserId = demoDriver.Id,
                     Otp = "7730",
-                    PickupId = "koramangala",
-                    PickupName = "Koramangala 4th Block",
-                    DropoffId = "hsr",
-                    DropoffName = "HSR Layout Sector 2",
+                    PickupId = "tuni_bus_stand",
+                    PickupName = "Tuni APSRTC Bus Stand",
+                    PickupLat = 17.36856,
+                    PickupLng = 82.54323,
+                    DropoffId = "pedda_veedhi",
+                    DropoffName = "Pedda Veedhi",
+                    DropoffLat = 17.35909,
+                    DropoffLng = 82.54804,
                     TierId = "auto",
                     TierName = "Auto",
-                    DistanceKm = 3.4,
-                    DurationMin = 10,
-                    RawFare = 86,
+                    DistanceKm = 1.5,
+                    DurationMin = 6,
+                    RawFare = 50,
                     Discount = 0,
-                    Fare = 86,
+                    Fare = 50,
                     Tip = 0,
                     PaymentMethod = "Card",
                     Status = "completed",
@@ -202,7 +225,7 @@ public static class DbInitializer
                     DriverName = "Arjun Nair",
                     DriverRating = 4.92,
                     DriverVehicle = "Maruti Suzuki Dzire",
-                    DriverPlate = "KA-03-MN-4821",
+                    DriverPlate = "AP-05-RF-4821",
                     DriverControlled = true,
                     CreatedAt = ride2Time,
                 }
@@ -217,15 +240,15 @@ public static class DbInitializer
                     RiderName = demoRider.FullName,
                     DriverUserId = demoDriver.Id,
                     DriverName = demoDriver.FullName,
-                    RouteLabel = "Indiranagar 100ft Rd → MG Road Metro",
+                    RouteLabel = "Tuni Railway Station → Raja Ground",
                     PaymentMethod = "UPI",
                     GatewayRef = "UPI/435192841001",
-                    GrossAmount = 135,
+                    GrossAmount = 71,
                     CommissionPercent = 18.0m,
-                    PlatformCommission = 24,
-                    DriverShare = 111,
+                    PlatformCommission = 13,
+                    DriverShare = 58,
                     TipAmount = 20,
-                    DriverWalletDelta = 131,
+                    DriverWalletDelta = 78,
                     Status = "Paid",
                     CreatedAt = ride1Time,
                 },
@@ -237,15 +260,15 @@ public static class DbInitializer
                     RiderName = demoRider.FullName,
                     DriverUserId = demoDriver.Id,
                     DriverName = demoDriver.FullName,
-                    RouteLabel = "Koramangala 4th Block → HSR Layout Sector 2",
+                    RouteLabel = "Tuni APSRTC Bus Stand → Pedda Veedhi",
                     PaymentMethod = "Card",
                     GatewayRef = "CARD/rzp_pay_839202",
-                    GrossAmount = 86,
+                    GrossAmount = 50,
                     CommissionPercent = 18.0m,
-                    PlatformCommission = 15,
-                    DriverShare = 71,
+                    PlatformCommission = 9,
+                    DriverShare = 41,
                     TipAmount = 0,
-                    DriverWalletDelta = 71,
+                    DriverWalletDelta = 41,
                     Status = "Paid",
                     CreatedAt = ride2Time,
                 }
@@ -273,7 +296,7 @@ public static class DbInitializer
                 Category = "Lost Item",
                 Priority = "Normal",
                 Subject = "Left folding umbrella in back seat",
-                Description = "I think I left my black umbrella in the cab near MG Road Metro drop-off. Could support help connect me with the driver?",
+                Description = "I think I left my black umbrella in the cab near Raja Ground drop-off in Tuni. Could support help connect me with the driver?",
                 Status = "Open",
                 CreatedAt = DateTimeOffset.UtcNow.AddHours(-2),
                 UpdatedAt = DateTimeOffset.UtcNow.AddHours(-2),

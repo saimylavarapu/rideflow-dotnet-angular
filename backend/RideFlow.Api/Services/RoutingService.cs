@@ -12,58 +12,61 @@ namespace RideFlow.Api.Services;
 /// </summary>
 public sealed class RoutingService(IHttpClientFactory httpClientFactory) : IRoutingService
 {
-    private static readonly MapPoint BengaluruCenter = new(12.9716, 77.5946);
+    private static readonly MapPoint TuniCenter = new(17.3590, 82.5430);
+    public double ServiceRadiusKm => 4.0;
 
     private static readonly IReadOnlyList<Landmark> Landmarks =
     [
-        new("hebbal", "Hebbal Flyover", "North Ring Rd", 13.0358, 77.5970, "Airport Hub"),
-        new("yelahanka", "Airport Rd (Yelahanka)", "NH-44 Expressway", 13.1007, 77.5963, "Airport"),
-        new("majestic", "Majestic Central", "KSR Railway Stn", 12.9767, 77.5713, "Transit"),
-        new("cubbon", "Cubbon Park", "Central CBD", 12.9763, 77.5929, "Park"),
-        new("mg_road", "MG Road Metro", "Brigade Rd Junction", 12.9756, 77.6066, "Metro"),
-        new("indiranagar", "Indiranagar 100ft Rd", "HAL 2nd Stage", 12.9784, 77.6408, "Lifestyle"),
-        new("whitefield", "Whitefield ITPL", "EPIP Tech Park", 12.9850, 77.7366, "Tech Park"),
-        new("jayanagar", "Jayanagar 4th Block", "South Bengaluru", 12.9299, 77.5838, "Residential"),
-        new("koramangala", "Koramangala 4th Block", "80ft Road", 12.9352, 77.6245, "Startup Hub"),
-        new("bellandur", "Bellandur EcoSpace", "Outer Ring Rd", 12.9279, 77.6762, "IT Corridor"),
-        new("hsr", "HSR Layout Sector 2", "27th Main Rd", 12.9116, 77.6473, "Residential"),
-        new("ecity", "Electronic City Ph-1", "Hosur Elevated Rd", 12.8452, 77.6602, "Tech Hub"),
+        new("tuni_railway", "Tuni Railway Station", "Tuni Town Rd · SCR", 17.36104, 82.54332, "Railway"),
+        new("tuni_bus_stand", "Tuni APSRTC Bus Stand", "Bus Stand Rd · NH-16", 17.36856, 82.54323, "Bus Hub"),
+        new("tuni_bypass", "Tuni NH-16 Bypass", "NH-16 Service Rd", 17.35891, 82.54169, "Highway"),
+        new("s_annavaram", "S. Annavaram (Maridamma Temple)", "Tuni Bypass Rd", 17.36036, 82.54052, "Temple"),
+        new("post_office_st", "Post Office Street", "Tuni Main Center", 17.35863, 82.54434, "Market"),
+        new("pedda_veedhi", "Pedda Veedhi", "Old Town · Tuni Urban", 17.35909, 82.54804, "Town Center"),
+        new("bellapu_veedhi", "Bellapu Veedhi", "Tuni Urban East", 17.35852, 82.54794, "Residential"),
+        new("raja_ground", "Raja Ground", "Tuni–Paltheru Rd", 17.35598, 82.54170, "Landmark"),
+        new("tuni_hospital", "Govt. Area Hospital, Tuni", "Gosha Hospital Rd", 17.35496, 82.54128, "Hospital"),
+        new("durgadas_st", "Durgadas Street", "Red Convent Area", 17.35408, 82.54381, "Residential"),
+        new("sri_prakash", "Sri Prakash Vidya Niketan", "Red Convent Rd, Tuni", 17.35440, 82.54409, "School"),
+        new("samithi_office", "Samithi Office Street", "Tuni Mandal Office", 17.35348, 82.54389, "Govt Hub"),
+        new("tuni_town_rd", "Tuni Town Road (West)", "Tuni Urban West", 17.35680, 82.53782, "Commercial"),
+        new("tuni_urban_south", "Tuni Urban South", "Kakinada Rd Side", 17.35309, 82.53523, "Residential"),
     ];
 
     private static readonly IReadOnlyList<RoadEdge> Roads =
     [
-        new("hebbal", "yelahanka", 8.4),
-        new("hebbal", "majestic", 7.2),
-        new("hebbal", "cubbon", 6.8),
-        new("hebbal", "indiranagar", 8.9),
-        new("yelahanka", "whitefield", 18.5),
-        new("majestic", "cubbon", 2.8),
-        new("majestic", "jayanagar", 5.8),
-        new("cubbon", "mg_road", 2.1),
-        new("cubbon", "jayanagar", 5.2),
-        new("cubbon", "koramangala", 6.1),
-        new("mg_road", "indiranagar", 4.2),
-        new("mg_road", "koramangala", 5.0),
-        new("indiranagar", "whitefield", 12.4),
-        new("indiranagar", "koramangala", 5.4),
-        new("indiranagar", "bellandur", 8.2),
-        new("whitefield", "bellandur", 9.6),
-        new("jayanagar", "koramangala", 5.4),
-        new("jayanagar", "hsr", 7.8),
-        new("koramangala", "bellandur", 6.4),
-        new("koramangala", "hsr", 3.6),
-        new("bellandur", "hsr", 4.9),
-        new("bellandur", "ecity", 11.2),
-        new("hsr", "ecity", 8.6),
+        new("tuni_bus_stand", "tuni_railway", 1.1),
+        new("tuni_bus_stand", "tuni_bypass", 1.3),
+        new("tuni_bus_stand", "pedda_veedhi", 1.5),
+        new("tuni_railway", "tuni_bypass", 0.5),
+        new("tuni_railway", "post_office_st", 0.6),
+        new("tuni_railway", "s_annavaram", 0.6),
+        new("tuni_bypass", "s_annavaram", 0.4),
+        new("tuni_bypass", "raja_ground", 0.6),
+        new("tuni_bypass", "tuni_town_rd", 0.8),
+        new("s_annavaram", "tuni_town_rd", 0.7),
+        new("post_office_st", "pedda_veedhi", 0.6),
+        new("post_office_st", "raja_ground", 0.7),
+        new("post_office_st", "durgadas_st", 0.8),
+        new("pedda_veedhi", "bellapu_veedhi", 0.3),
+        new("bellapu_veedhi", "sri_prakash", 0.9),
+        new("raja_ground", "tuni_hospital", 0.4),
+        new("raja_ground", "tuni_town_rd", 0.7),
+        new("tuni_hospital", "durgadas_st", 0.6),
+        new("tuni_hospital", "tuni_urban_south", 1.1),
+        new("durgadas_st", "sri_prakash", 0.3),
+        new("durgadas_st", "samithi_office", 0.4),
+        new("sri_prakash", "samithi_office", 0.4),
+        new("tuni_town_rd", "tuni_urban_south", 0.9),
     ];
 
     private static readonly IReadOnlyList<VehicleTier> Tiers =
     [
-        new("moto", "2W", "Moto", "Beat traffic on a bike", 1, 2, 20, 7, 1.0m, 30, 28, "Fastest"),
-        new("auto", "3W", "Auto", "Doorstep auto-rickshaw", 3, 3, 30, 13, 1.2m, 45, 22, "Popular"),
-        new("go", "GO", "RideGo", "Affordable AC hatchbacks", 4, 4, 50, 15, 1.8m, 75, 25, "Best value"),
-        new("premier", "PR", "Premier", "Comfort sedans, top drivers", 4, 5, 75, 20, 2.2m, 110, 26, "Top rated"),
-        new("xl", "XL", "RideXL", "Spacious SUVs for groups", 6, 7, 100, 25, 2.8m, 150, 24, "6 seats"),
+        new("moto", "2W", "Moto", "Quick Tuni street bike ride", 1, 2, 20, 7, 1.0m, 25, 24, "Fastest"),
+        new("auto", "3W", "Auto", "Doorstep Tuni auto-rickshaw", 3, 3, 25, 12, 1.2m, 35, 20, "Popular"),
+        new("go", "GO", "RideGo", "Affordable AC hatchbacks", 4, 4, 45, 15, 1.8m, 65, 22, "Best value"),
+        new("premier", "PR", "Premier", "Comfort AC sedans", 4, 5, 70, 19, 2.2m, 95, 24, "Top rated"),
+        new("xl", "XL", "RideXL", "Spacious family SUVs", 6, 7, 95, 24, 2.6m, 130, 22, "6 seats"),
     ];
 
     private static readonly Dictionary<string, PromoDefinition> Promos = new(StringComparer.OrdinalIgnoreCase)
@@ -77,28 +80,28 @@ public sealed class RoutingService(IHttpClientFactory httpClientFactory) : IRout
     {
         ["moto"] =
         [
-            new("Naveen Kumar", 4.88, 1420, "Honda Activa 6G", "KA-01-HT-2291"),
-            new("Suresh R.", 4.91, 980, "TVS Apache RTR", "KA-05-JK-8140"),
+            new("Srinivas Rao", 4.90, 1420, "Honda Activa 6G", "AP-05-HT-2291"),
+            new("Suresh Babu", 4.91, 980, "TVS Apache RTR", "AP-39-JK-8140"),
         ],
         ["auto"] =
         [
-            new("Ramesh Babu", 4.85, 3120, "Bajaj RE Compact Auto", "KA-05-AD-3094"),
-            new("Manjunath S.", 4.89, 2450, "Piaggio Ape Auto", "KA-03-AC-6612"),
+            new("Ramesh Naidu", 4.88, 3120, "Bajaj RE Compact Auto", "AP-05-AD-3094"),
+            new("Venkatesh K.", 4.89, 2450, "Piaggio Ape Auto", "AP-05-AC-6612"),
         ],
         ["go"] =
         [
-            new("Kiran Gowda", 4.93, 2180, "Maruti Suzuki WagonR", "KA-01-AG-7712"),
-            new("Deepak Verma", 4.87, 1640, "Hyundai Grand i10", "KA-51-MD-5520"),
+            new("Kiran Kumar", 4.93, 2180, "Maruti Suzuki WagonR", "AP-05-AG-7712"),
+            new("Prasad Reddy", 4.87, 1640, "Hyundai Grand i10", "AP-39-MD-5520"),
         ],
         ["premier"] =
         [
-            new("Arjun Nair", 4.96, 3410, "Maruti Suzuki Dzire", "KA-03-MN-4821"),
-            new("Prakash Shetty", 4.94, 2890, "Honda Amaze VX", "KA-01-MZ-9033"),
+            new("Arjun Nair", 4.96, 3410, "Maruti Suzuki Dzire", "AP-05-RF-4821"),
+            new("Satish Varma", 4.94, 2890, "Honda Amaze VX", "AP-05-MZ-9033"),
         ],
         ["xl"] =
         [
-            new("Vikram Reddy", 4.95, 1920, "Toyota Innova Crysta", "KA-03-XL-1188"),
-            new("Imran Pasha", 4.90, 2310, "Maruti Ertiga ZXi", "KA-04-MJ-7410"),
+            new("Nageswara Rao", 4.95, 1920, "Toyota Innova Crysta", "AP-05-XL-1188"),
+            new("Imran Shaik", 4.90, 2310, "Maruti Ertiga ZXi", "AP-39-MJ-7410"),
         ],
     };
 
@@ -107,7 +110,10 @@ public sealed class RoutingService(IHttpClientFactory httpClientFactory) : IRout
 
     private readonly ConcurrentDictionary<string, RouteResult> _routeCache = new();
 
-    public CityDataResponse GetCityData() => new(Landmarks, Roads, Tiers, BengaluruCenter);
+    public bool IsInsideServiceArea(MapPoint point) =>
+        HaversineKm(TuniCenter, point) <= ServiceRadiusKm;
+
+    public CityDataResponse GetCityData() => new(Landmarks, Roads, Tiers, TuniCenter);
 
     public Landmark? GetLandmark(string id) =>
         _landmarkById.TryGetValue(id, out var landmark) ? landmark : null;
@@ -127,7 +133,10 @@ public sealed class RoutingService(IHttpClientFactory httpClientFactory) : IRout
         if (startPt is null || endPt is null)
             return null;
 
-        if (HaversineKm(startPt, endPt) < 0.08)
+        if (!IsInsideServiceArea(startPt) || !IsInsideServiceArea(endPt))
+            return null;
+
+        if (HaversineKm(startPt, endPt) < 0.05)
             return new RouteResult([startId], [startPt], 0, 0, "local");
 
         var cacheKey = string.Create(
@@ -146,7 +155,7 @@ public sealed class RoutingService(IHttpClientFactory httpClientFactory) : IRout
             return osrmRoute;
         }
 
-        // 2. Fallback to real-coordinate Bengaluru road graph or curved Haversine route
+        // 2. Fallback to real-coordinate inside-Tuni street graph or Haversine route
         var fallback = BuildFallbackRoute(startId, endId, startPt, endPt);
         _routeCache[cacheKey] = fallback;
         return fallback;
@@ -158,8 +167,8 @@ public sealed class RoutingService(IHttpClientFactory httpClientFactory) : IRout
         MapPoint? customPickup = null,
         CancellationToken ct = default)
     {
-        var pickupPt = customPickup ?? (GetLandmark(pickupId) is { } p ? new MapPoint(p.Lat, p.Lng) : BengaluruCenter);
-        var nearbyOrigin = new MapPoint(pickupPt.Lat + 0.011, pickupPt.Lng - 0.013);
+        var pickupPt = customPickup ?? (GetLandmark(pickupId) is { } p ? new MapPoint(p.Lat, p.Lng) : TuniCenter);
+        var nearbyOrigin = new MapPoint(pickupPt.Lat + 0.0025, pickupPt.Lng - 0.0025);
         return FindShortestRouteAsync("driver_origin", pickupId, nearbyOrigin, pickupPt, ct);
     }
 
@@ -257,7 +266,7 @@ public sealed class RoutingService(IHttpClientFactory httpClientFactory) : IRout
 
         var results = new List<PlaceSearchResult>();
 
-        // Local Bengaluru hub matches first
+        // Local Tuni / Andhra Pradesh hub matches first
         foreach (var lm in Landmarks)
         {
             if (lm.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
@@ -268,13 +277,13 @@ public sealed class RoutingService(IHttpClientFactory httpClientFactory) : IRout
             }
         }
 
-        // Live OpenStreetMap Nominatim search across India (graceful timeout fallback)
+        // Live OpenStreetMap Nominatim search strictly bounded inside Tuni town (4 km geofence)
         try
         {
             var client = httpClientFactory.CreateClient();
             client.Timeout = TimeSpan.FromSeconds(3);
             var encoded = Uri.EscapeDataString(trimmed);
-            var url = $"https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&q={encoded}";
+            var url = $"https://nominatim.openstreetmap.org/search?format=json&limit=6&countrycodes=in&viewbox=82.505,17.390,82.575,17.325&bounded=1&q={encoded}";
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             req.Headers.UserAgent.ParseAdd("RideFlow-DotNet-Angular/1.0");
 
@@ -291,11 +300,12 @@ public sealed class RoutingService(IHttpClientFactory httpClientFactory) : IRout
                         var latStr = item.GetProperty("lat").GetString();
                         var lonStr = item.GetProperty("lon").GetString();
                         if (double.TryParse(latStr, CultureInfo.InvariantCulture, out var lat) &&
-                            double.TryParse(lonStr, CultureInfo.InvariantCulture, out var lng))
+                            double.TryParse(lonStr, CultureInfo.InvariantCulture, out var lng) &&
+                            IsInsideServiceArea(new MapPoint(lat, lng)))
                         {
                             var parts = display.Split(',', StringSplitOptions.TrimEntries);
                             var shortName = parts.Length > 0 ? parts[0] : display;
-                            var area = parts.Length > 1 ? string.Join(", ", parts.Skip(1).Take(2)) : "India";
+                            var area = parts.Length > 1 ? string.Join(", ", parts.Skip(1).Take(2)) : "Tuni";
                             var customId = string.Create(CultureInfo.InvariantCulture, $"osm:{lat:F5},{lng:F5}");
                             results.Add(new PlaceSearchResult(customId, shortName, area, lat, lng, true));
                         }
@@ -305,10 +315,10 @@ public sealed class RoutingService(IHttpClientFactory httpClientFactory) : IRout
         }
         catch
         {
-            // Keep local hub matches if external Nominatim is unavailable
+            // Keep local Tuni hub matches if external Nominatim is unavailable
         }
 
-        return results.Take(7).ToList();
+        return results.Take(8).ToList();
     }
 
     public DriverSummary PickDriverForTier(string tierId)
@@ -370,7 +380,7 @@ public sealed class RoutingService(IHttpClientFactory httpClientFactory) : IRout
 
     private RouteResult BuildFallbackRoute(string startId, string endId, MapPoint startPt, MapPoint endPt)
     {
-        // If both endpoints are known Bengaluru hubs, run Dijkstra across road segments
+        // If both endpoints are known Tuni / Andhra Pradesh hubs, run Dijkstra across road segments
         if (_landmarkById.ContainsKey(startId) && _landmarkById.ContainsKey(endId))
         {
             var adj = Landmarks.ToDictionary(l => l.Id, _ => new List<(string To, double Km)>());

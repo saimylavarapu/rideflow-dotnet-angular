@@ -1,6 +1,7 @@
 # .NET build artifacts & local SQLite databases
-backend/*/bin/
-backend/*/obj/
+**/bin/
+**/obj/
+**/TestResults/
 backend/*/wwwroot/
 backend/*/Data/*.db
 backend/*/Data/*.db-shm

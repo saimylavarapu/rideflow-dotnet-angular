@@ -27,8 +27,8 @@ export class RideFlowStateService implements OnDestroy {
 
   readonly theme = signal<'light' | 'dark'>('light');
   readonly surge = signal<number>(1.0);
-  readonly pickupId = signal<string>('indiranagar');
-  readonly dropoffId = signal<string>('koramangala');
+  readonly pickupId = signal<string>('tuni_railway');
+  readonly dropoffId = signal<string>('raja_ground');
   readonly customPickup = signal<PlaceSearchResult | null>(null);
   readonly customDropoff = signal<PlaceSearchResult | null>(null);
   readonly selectedTierId = signal<string>('go');
@@ -114,6 +114,8 @@ export class RideFlowStateService implements OnDestroy {
     if (!this.auth.isAuthenticated()) {
       this.rides.set([]);
       this.driverProfile.set(null);
+      this.clearActiveRideState();
+      this.pendingReceipt.set(null);
       return;
     }
 
@@ -123,8 +125,11 @@ export class RideFlowStateService implements OnDestroy {
       next: (res) => {
         if (res?.ride) {
           this.hydrateActiveRide(res);
+        } else {
+          this.clearActiveRideState();
         }
       },
+      error: () => this.clearActiveRideState(),
     });
 
     if (this.auth.isDriver()) {
@@ -421,7 +426,11 @@ export class RideFlowStateService implements OnDestroy {
         if (res.ride.status === 'enroute_pickup') {
           this.showToast(`${res.ride.driverName} is heading to pickup!`);
         } else if (res.ride.status === 'arrived') {
-          this.showToast(`Driver arrived! Share PIN ${res.ride.otp} to begin.`);
+          this.showToast(
+            this.auth.isDriver()
+              ? 'Arrived at pickup — ask the rider for their 4-digit PIN.'
+              : `Driver arrived! Share PIN ${res.ride.otp} to begin.`
+          );
         } else if (res.ride.status === 'in_trip') {
           this.showToast('PIN verified — heading to your destination!');
         }
@@ -485,10 +494,10 @@ export class RideFlowStateService implements OnDestroy {
   simulateIncomingRequest(): void {
     if (!this.driverProfile()?.online) return;
     const sample: Array<{ pickupId: string; dropoffId: string; tierId: string }> = [
-      { pickupId: 'mg_road', dropoffId: 'indiranagar', tierId: 'premier' },
-      { pickupId: 'koramangala', dropoffId: 'bellandur', tierId: 'go' },
-      { pickupId: 'hsr', dropoffId: 'ecity', tierId: 'go' },
-      { pickupId: 'jayanagar', dropoffId: 'cubbon', tierId: 'auto' },
+      { pickupId: 'tuni_railway', dropoffId: 'tuni_bus_stand', tierId: 'premier' },
+      { pickupId: 'tuni_bus_stand', dropoffId: 'raja_ground', tierId: 'go' },
+      { pickupId: 'tuni_hospital', dropoffId: 'pedda_veedhi', tierId: 'go' },
+      { pickupId: 's_annavaram', dropoffId: 'samithi_office', tierId: 'auto' },
     ];
     const picked = sample[Math.floor(Math.random() * sample.length)];
     this.bookRide(true, picked);
@@ -637,7 +646,7 @@ export class RideFlowStateService implements OnDestroy {
   }
 
   private interpolateLatLng(points: MapPoint[], progress: number): ActiveCarPosition {
-    if (!points.length) return { lat: 12.9716, lng: 77.5946, headingDeg: 0 };
+    if (!points.length) return { lat: 17.3610, lng: 82.5433, headingDeg: 0 };
     if (points.length === 1) return { lat: points[0].lat, lng: points[0].lng, headingDeg: 0 };
 
     const clamped = Math.max(0, Math.min(1, progress));

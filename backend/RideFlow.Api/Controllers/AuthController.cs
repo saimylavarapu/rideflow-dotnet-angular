@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.RateLimiting;
 using RideFlow.Api.Data;
 using RideFlow.Api.Models;
 using RideFlow.Api.Services;
@@ -11,6 +12,7 @@ namespace RideFlow.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[EnableRateLimiting("auth")]
 public sealed class AuthController(
     RideFlowDbContext db,
     IJwtTokenService tokenService) : ControllerBase
@@ -50,7 +52,7 @@ public sealed class AuthController(
                 UserId = user.Id,
                 Name = user.FullName,
                 Vehicle = string.IsNullOrWhiteSpace(request.Vehicle) ? "Maruti Suzuki Dzire" : request.Vehicle.Trim(),
-                Plate = string.IsNullOrWhiteSpace(request.Plate) ? "KA-01-RF-2026" : request.Plate.Trim().ToUpperInvariant(),
+                Plate = string.IsNullOrWhiteSpace(request.Plate) ? "AP-05-RF-2026" : request.Plate.Trim().ToUpperInvariant(),
                 Rating = 4.95,
                 Online = true,
                 EarningsToday = 0,

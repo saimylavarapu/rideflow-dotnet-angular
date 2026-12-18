@@ -6,8 +6,8 @@ public interface IRideStoreService
 {
     Task<PlatformSetting> GetPlatformSettingsAsync(CancellationToken ct = default);
     Task<DriverProfile> GetDriverProfileAsync(string? userId = null, CancellationToken ct = default);
-    Task<IReadOnlyList<Ride>> GetRidesAsync(CancellationToken ct = default);
-    Task<Ride?> GetActiveRideAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<Ride>> GetRidesForUserAsync(string userId, string role, CancellationToken ct = default);
+    Task<Ride?> GetActiveRideForUserAsync(string userId, string role, CancellationToken ct = default);
     Task<Ride?> GetRideByIdAsync(string id, CancellationToken ct = default);
     Task<Ride> AddRideAsync(Ride ride, CancellationToken ct = default);
     Task<(Ride? Ride, DriverProfile DriverProfile, PaymentTransaction? Transaction)> UpdateRideAsync(
